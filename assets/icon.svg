@@ -9,47 +9,60 @@
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
       <stop offset="0.45" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="shield" x1="0.2" y1="0" x2="0.8" y2="1">
-      <stop offset="0" stop-color="#8bfce2"/>
-      <stop offset="0.45" stop-color="#4fe3c1"/>
-      <stop offset="1" stop-color="#12a184"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.55">
-      <stop offset="0" stop-color="#4fe3c1" stop-opacity="0.3"/>
-      <stop offset="0.6" stop-color="#4fe3c1" stop-opacity="0.07"/>
+    <radialGradient id="core" cx="0.34" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#f2fffd"/>
+      <stop offset="0.4" stop-color="#9bfde7"/>
+      <stop offset="1" stop-color="#25b99a"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#4fe3c1" stop-opacity="0.4"/>
+      <stop offset="0.55" stop-color="#4fe3c1" stop-opacity="0.1"/>
       <stop offset="1" stop-color="#4fe3c1" stop-opacity="0"/>
     </radialGradient>
-    <filter id="drop" x="-40%" y="-40%" width="180%" height="180%">
-      <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#000000" flood-opacity="0.5"/>
-    </filter>
+    <linearGradient id="tail" gradientUnits="userSpaceOnUse" x1="620" y1="400" x2="300" y2="700">
+      <stop offset="0" stop-color="#9dffe8" stop-opacity="0.95"/>
+      <stop offset="0.45" stop-color="#4fe3c1" stop-opacity="0.8"/>
+      <stop offset="0.85" stop-color="#2ec5a4" stop-opacity="0.36"/>
+      <stop offset="1" stop-color="#1fae90" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="trail" gradientUnits="userSpaceOnUse" x1="600" y1="430" x2="430" y2="640">
+      <stop offset="0" stop-color="#eafffb" stop-opacity="0.4"/>
+      <stop offset="0.6" stop-color="#9dffe8" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#9dffe8" stop-opacity="0"/>
+    </linearGradient>
     <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
       <feGaussianBlur stdDeviation="16"/>
+    </filter>
+    <filter id="glow" x="-70%" y="-70%" width="240%" height="240%">
+      <feGaussianBlur stdDeviation="20"/>
     </filter>
   </defs>
 
   <rect x="124" y="138" width="776" height="776" rx="178" fill="#000000" opacity="0.5" filter="url(#soft)"/>
 
   <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#glow)"/>
   <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#shine)"/>
   <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="3"/>
 
-  <g filter="url(#drop)">
-    <path
-      d="M512 268 L688 336 V500 C688 622 630 706 512 764 C394 706 336 622 336 500 V336 Z"
-      fill="url(#shield)"
-      stroke="url(#shield)"
-      stroke-width="20"
-      stroke-linejoin="round"
-    />
-  </g>
+  <circle cx="632" cy="404" r="250" fill="url(#halo)"/>
 
   <path
-    d="M430 514 L486 572 L594 444"
-    fill="none"
-    stroke="#061019"
-    stroke-width="64"
-    stroke-linecap="round"
-    stroke-linejoin="round"
+    d="M566 344 C505 420 425 545 292 696 C392 612 520 534 566 466 Z"
+    fill="url(#tail)"
   />
+
+  <path
+    d="M556 382 C512 444 462 514 404 588"
+    fill="none"
+    stroke="url(#trail)"
+    stroke-width="26"
+    stroke-linecap="round"
+  />
+
+  <circle cx="632" cy="404" r="102" fill="#4fe3c1" opacity="0.32" filter="url(#glow)"/>
+  <circle cx="632" cy="404" r="96" fill="url(#core)"/>
+
+  <circle cx="252" cy="764" r="8" fill="#9bfde7" opacity="0.45"/>
+  <circle cx="214" cy="806" r="5" fill="#9bfde7" opacity="0.28"/>
+  <circle cx="188" cy="842" r="3" fill="#9bfde7" opacity="0.16"/>
 </svg>
