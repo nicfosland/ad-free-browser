@@ -22,11 +22,7 @@ const { pipeline } = require('node:stream/promises');
 const { ElectronBlocker } = require('@ghostery/adblocker-electron');
 const { autoUpdater } = require('electron-updater');
 const FALLBACK_FILTERS = require('./fallback-filters');
-const PUBLISH_TARGET = require('../package.json').build?.publish || {};
-const RELEASE_API =
-  PUBLISH_TARGET.owner && PUBLISH_TARGET.repo
-    ? `https://api.github.com/repos/${PUBLISH_TARGET.owner}/${PUBLISH_TARGET.repo}/releases/latest`
-    : '';
+const appPackage = require('../package.json');
 
 const APP_NAME = 'Aegis';
 const PARTITION = 'persist:aegis';
@@ -904,15 +900,38 @@ function buildMeta() {
   };
 }
 
-async function readLatestRelease() {
-  if (!RELEASE_API) throw new Error('no release repository is configured');
+function releaseTarget() {
+  // A packaged app loses the "build" field from package.json. The installer
+  // writes app-update.yml next to the app, so read the owner and repo there.
+  if (app.isPackaged) {
+    try {
+      const file = path.join(process.resourcesPath, 'app-update.yml');
+      const text = fs.readFileSync(file, 'utf8');
+      const owner = /^owner:\s*(.+)$/m.exec(text)?.[1]?.trim();
+      const repo = /^repo:\s*(.+)$/m.exec(text)?.[1]?.trim();
+      if (owner && repo) return { owner, repo };
+    } catch {
+      // Fall back to the package file.
+    }
+  }
 
-  const response = await net.fetch(RELEASE_API, {
-    headers: {
-      Accept: 'application/vnd.github+json',
-      'User-Agent': `${APP_NAME}/${app.getVersion()}`,
+  const target = appPackage.build?.publish || {};
+  return { owner: target.owner, repo: target.repo };
+}
+
+async function readLatestRelease() {
+  const target = releaseTarget();
+  if (!target.owner || !target.repo) throw new Error('no release repository is configured');
+
+  const response = await net.fetch(
+    `https://api.github.com/repos/${target.owner}/${target.repo}/releases/latest`,
+    {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': `${APP_NAME}/${app.getVersion()}`,
+      },
     },
-  });
+  );
   if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
   return response.json();
 }
