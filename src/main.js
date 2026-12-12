@@ -631,6 +631,7 @@ function shortcutFor(key, { ctrl, alt, shift }) {
     if (key === 'l') return 'focus-address';
     if (key === 'd') return 'toggle-bookmark';
     if (key === 'r') return 'reload';
+    if (key === 'f') return 'find';
     if (key === ',') return 'settings';
   }
   if (alt && !ctrl) {

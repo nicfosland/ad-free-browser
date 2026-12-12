@@ -67,6 +67,7 @@ The `installers/` folder holds local copies for sharing. Large installer files a
 | `Ctrl+L` | Focus the address bar |
 | `Ctrl+D` | Bookmark or remove the current page |
 | `Ctrl+R` / `F5` | Reload or stop |
+| `Ctrl+F` | Find text in the page |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next or previous tab |
 | `Alt+Left` / `Alt+Right` | Back or forward |
 | `Ctrl+,` | Settings |

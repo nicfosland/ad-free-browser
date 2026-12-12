@@ -119,6 +119,12 @@ const els = {
   updateText: document.getElementById('update-text'),
   updateInstall: document.getElementById('update-install'),
   updateDismiss: document.getElementById('update-dismiss'),
+  findBar: document.getElementById('find-bar'),
+  findInput: document.getElementById('find-input'),
+  findCount: document.getElementById('find-count'),
+  findPrev: document.getElementById('find-prev'),
+  findNext: document.getElementById('find-next'),
+  findClose: document.getElementById('find-close'),
   passwordList: document.getElementById('password-list'),
   passwordStatus: document.getElementById('passwords-status'),
   passwordsImport: document.getElementById('passwords-import'),
@@ -191,6 +197,21 @@ function bindEvents() {
     if (state.pendingLogin) state.knownLogins.add(loginKey(state.pendingLogin));
     hideSaveLoginBar();
   });
+  els.findInput.addEventListener('input', () => runFind(true, false));
+  els.findInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      runFind(!event.shiftKey, true);
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeFindBar();
+    }
+  });
+  els.findNext.addEventListener('click', () => runFind(true, true));
+  els.findPrev.addEventListener('click', () => runFind(false, true));
+  els.findClose.addEventListener('click', () => closeFindBar());
   els.passwordsImport.addEventListener('click', () => els.passwordFile.click());
   els.passwordFile.addEventListener('change', importPasswordFile);
   els.updateDownload.addEventListener('click', () => {
@@ -420,6 +441,63 @@ async function startUpdateDownload() {
     'The DMG is in your Downloads folder and is open now. Drag Aegis to Applications, then open it again.';
 }
 
+const findState = { text: '', requestId: 0 };
+
+function openFindBar() {
+  const tab = getActiveTab();
+  if (!tab?.webview) return;
+
+  els.findBar.hidden = false;
+  els.findInput.focus();
+  els.findInput.select();
+  if (els.findInput.value) runFind(true, false);
+}
+
+function closeFindBar() {
+  const tab = getActiveTab();
+  els.findBar.hidden = true;
+  els.findInput.value = '';
+  els.findCount.textContent = '';
+  findState.text = '';
+  findState.requestId = 0;
+
+  if (tab?.webview) {
+    try {
+      tab.webview.stopFindInPage('clearSelection');
+    } catch {
+      // The page closed.
+    }
+  }
+}
+
+function runFind(forward, findNext) {
+  const tab = getActiveTab();
+  if (!tab?.webview || els.findBar.hidden) return;
+
+  const text = els.findInput.value;
+  if (!text) {
+    findState.text = '';
+    els.findCount.textContent = '';
+    try {
+      tab.webview.stopFindInPage('clearSelection');
+    } catch {
+      // The page closed.
+    }
+    return;
+  }
+
+  const same = text === findState.text;
+  try {
+    findState.requestId = tab.webview.findInPage(text, {
+      forward,
+      findNext: same && findNext,
+    });
+  } catch {
+    // The page closed.
+  }
+  findState.text = text;
+}
+
 function onWindowKeydown(event) {
   if (event.defaultPrevented) return;
   const key = event.key.toLowerCase();
@@ -435,6 +513,7 @@ function onWindowKeydown(event) {
       else if (key === 'l') command = 'focus-address';
       else if (key === 'd') command = 'toggle-bookmark';
       else if (key === 'r') command = 'reload';
+      else if (key === 'f') command = 'find';
       else if (key === ',') command = 'settings';
     }
   }
@@ -453,6 +532,10 @@ function onWindowKeydown(event) {
   }
 
   if (event.key === 'Escape') {
+    if (!els.findBar.hidden) {
+      closeFindBar();
+      return;
+    }
     if (els.settingsModal.classList.contains('open')) {
       closeSettings();
       return;
@@ -498,6 +581,9 @@ function handleShortcut(command) {
       break;
     case 'settings':
       openSettings();
+      break;
+    case 'find':
+      openFindBar();
       break;
     default:
       break;
@@ -571,6 +657,7 @@ function createTab(url = null, { activate = true, private: isPrivate = false } =
 
 function selectTab(id) {
   if (!state.tabs.has(id)) return;
+  if (!els.findBar.hidden) closeFindBar();
   state.activeId = id;
   renderActiveTab();
 
@@ -698,6 +785,13 @@ function refreshGuestId(tab) {
 
 function bindWebview(tab, webview) {
   webview.addEventListener('ipc-message', (event) => handleGuestMessage(tab, webview, event));
+  webview.addEventListener('found-in-page', (event) => {
+    if (els.findBar.hidden) return;
+    const result = event.result || event;
+    const matches = Number(result.matches) || 0;
+    const ordinal = Number(result.activeMatchOrdinal) || 0;
+    els.findCount.textContent = matches ? `${ordinal}/${matches}` : '0/0';
+  });
   webview.addEventListener('did-attach', () => refreshGuestId(tab));
   webview.addEventListener('dom-ready', () => refreshGuestId(tab));
 
