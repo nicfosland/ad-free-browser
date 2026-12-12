@@ -517,6 +517,7 @@ function createWindow() {
     ...(isMac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 } } : {}),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#080a0e' : '#f4f6f9',
     title: APP_NAME,
+    icon: path.join(__dirname, '..', 'assets', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
