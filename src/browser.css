@@ -137,6 +137,15 @@ input {
   -webkit-app-region: drag;
 }
 
+/* macOS draws its own close and zoom buttons at the left of the title bar. */
+body.mac .titlebar {
+  padding-left: 84px;
+}
+
+body.mac .window-controls {
+  display: none;
+}
+
 .brand {
   display: grid;
   place-items: center;

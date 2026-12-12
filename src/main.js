@@ -63,7 +63,7 @@ let updateReadyVersion = null;
 const blockedKeysByTab = new Map();
 
 app.setName(APP_NAME);
-Menu.setApplicationMenu(null);
+installApplicationMenu();
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -95,6 +95,69 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
   });
+}
+
+function installApplicationMenu() {
+  // macOS sends the clipboard shortcuts (Cmd+C, Cmd+V) through the Edit menu.
+  // With no menu, copy and paste stop working in the pages.
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null);
+    return;
+  }
+
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: APP_NAME,
+        submenu: [
+          { role: 'about' },
+          { type: 'separator' },
+          { role: 'hide' },
+          { role: 'hideOthers' },
+          { role: 'unhide' },
+          { type: 'separator' },
+          { role: 'quit' },
+        ],
+      },
+      {
+        label: 'Edit',
+        submenu: [
+          { role: 'undo' },
+          { role: 'redo' },
+          { type: 'separator' },
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          { role: 'pasteAndMatchStyle' },
+          { role: 'delete' },
+          { role: 'selectAll' },
+        ],
+      },
+      {
+        label: 'View',
+        submenu: [
+          { role: 'reload' },
+          { role: 'forceReload' },
+          { role: 'toggleDevTools' },
+          { type: 'separator' },
+          { role: 'resetZoom' },
+          { role: 'zoomIn' },
+          { role: 'zoomOut' },
+          { type: 'separator' },
+          { role: 'togglefullscreen' },
+        ],
+      },
+      {
+        label: 'Window',
+        submenu: [
+          { role: 'minimize' },
+          { role: 'zoom' },
+          { type: 'separator' },
+          { role: 'front' },
+        ],
+      },
+    ]),
+  );
 }
 
 function readSettings() {
@@ -196,13 +259,16 @@ function configureCommonSession(targetSession) {
 }
 
 function createWindow() {
+  const isMac = process.platform === 'darwin';
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 760,
     minHeight: 500,
     show: false,
-    frame: false,
+    frame: isMac,
+    // macOS keeps its own close and zoom buttons in the title bar.
+    ...(isMac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 } } : {}),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#080a0e' : '#f4f6f9',
     title: APP_NAME,
     webPreferences: {

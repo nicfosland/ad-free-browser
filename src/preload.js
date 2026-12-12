@@ -10,6 +10,7 @@ function subscribe(channel, callback) {
 }
 
 contextBridge.exposeInMainWorld('aegis', {
+  platform: process.platform,
   window: {
     minimize: () => ipcRenderer.send('win:minimize'),
     toggleMaximize: () => ipcRenderer.send('win:toggle-maximize'),

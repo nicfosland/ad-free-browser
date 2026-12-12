@@ -119,6 +119,7 @@ let chromeFrame = 0;
 init();
 
 async function init() {
+  if (api.platform === 'darwin') document.body.classList.add('mac');
   updateGreeting();
   bindEvents();
   subscribeEvents();
