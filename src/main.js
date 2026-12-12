@@ -1,0 +1,617 @@
+'use strict';
+
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  clipboard,
+  ipcMain,
+  nativeTheme,
+  net,
+  session,
+  shell,
+} = require('electron');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const { ElectronBlocker } = require('@ghostery/adblocker-electron');
+const { autoUpdater } = require('electron-updater');
+const FALLBACK_FILTERS = require('./fallback-filters');
+
+const APP_NAME = 'Aegis';
+const PARTITION = 'persist:aegis';
+const PRIVATE_PARTITION = 'private';
+const DEFAULTS = Object.freeze({
+  searchEngine: 'duckduckgo',
+  adblock: true,
+  theme: 'dark',
+  bookmarks: [],
+});
+const SEARCH_ENGINES = new Set(['duckduckgo', 'brave', 'google', 'bing', 'ecosia', 'startpage']);
+const THEMES = new Set(['dark', 'light', 'system']);
+const HTTP_URL = /^https?:\/\//i;
+const YOUTUBE_FILTERS = `
+! Aegis YouTube ad rules
+! Stop the late Ghostery scriptlets on YouTube. They do not beat the
+! pre-roll, and YouTube reacts to them.
+youtube.com#@#+js()
+||youtube.com/api/stats/ads
+||youtube.com/get_midroll_info
+||youtube.com/pagead/
+||youtube.com/ptracking
+`;
+
+let mainWindow = null;
+let browserSession = null;
+let settings = { ...DEFAULTS };
+let settingsPath = '';
+let blocker = null;
+let blockerStatus = {
+  state: 'loading',
+  error: null,
+  fallback: false,
+  networkFilters: 0,
+  cosmeticFilters: 0,
+  lists: 0,
+};
+let blockedThisSession = 0;
+let electronUserAgent = '';
+let chromeUserAgent = '';
+let privateSession = null;
+let privateBlockingEnabled = false;
+let updateReadyVersion = null;
+const blockedKeysByTab = new Map();
+
+app.setName(APP_NAME);
+Menu.setApplicationMenu(null);
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+
+  app.whenReady().then(() => {
+    settingsPath = path.join(app.getPath('userData'), 'settings.json');
+    settings = readSettings();
+    nativeTheme.themeSource = settings.theme;
+    configureSession();
+    configurePrivateSession();
+    registerIpc();
+    wireGuestHardening();
+    createWindow();
+    initBlocker();
+    setupAutoUpdater();
+  });
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}
+
+function readSettings() {
+  try {
+    return sanitizeSettings(JSON.parse(fs.readFileSync(settingsPath, 'utf8')));
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+function sanitizeSettings(raw) {
+  const value = raw && typeof raw === 'object' ? raw : {};
+  return {
+    searchEngine: SEARCH_ENGINES.has(value.searchEngine) ? value.searchEngine : DEFAULTS.searchEngine,
+    adblock: typeof value.adblock === 'boolean' ? value.adblock : DEFAULTS.adblock,
+    theme: THEMES.has(value.theme) ? value.theme : DEFAULTS.theme,
+    bookmarks: sanitizeBookmarks(value.bookmarks),
+  };
+}
+
+function sanitizeBookmarks(raw) {
+  if (!Array.isArray(raw)) return [];
+
+  const bookmarks = [];
+  const seen = new Set();
+
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const value = typeof item.url === 'string' ? item.url.trim() : '';
+    if (!HTTP_URL.test(value)) continue;
+
+    let parsed;
+    try {
+      parsed = new URL(value);
+    } catch {
+      continue;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+    if (seen.has(parsed.href)) continue;
+    seen.add(parsed.href);
+
+    const rawTitle = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim() : '';
+    const title = rawTitle || parsed.hostname.replace(/^www\./, '') || parsed.href;
+    bookmarks.push({
+      url: parsed.href,
+      title: title.slice(0, 120),
+      addedAt: Number.isFinite(item.addedAt) ? item.addedAt : 0,
+    });
+  }
+
+  return bookmarks.slice(0, 200);
+}
+
+function writeSettings() {
+  if (!settingsPath) return;
+  fsp
+    .writeFile(settingsPath, JSON.stringify(settings, null, 2))
+    .catch((error) => console.error('[aegis] could not save settings:', error.message));
+}
+
+function configureSession() {
+  browserSession = session.fromPartition(PARTITION);
+
+  electronUserAgent = browserSession.getUserAgent();
+  chromeUserAgent = electronUserAgent
+    .replace(/ Electron\/[\d.]+/g, '')
+    .replace(/ (Aegis|ad-free-browser)\/[\d.]+/gi, '');
+  browserSession.setUserAgent(chromeUserAgent);
+  configureCommonSession(browserSession);
+}
+
+function configurePrivateSession() {
+  privateSession = session.fromPartition(PRIVATE_PARTITION);
+  privateSession.setUserAgent(chromeUserAgent);
+  configureCommonSession(privateSession);
+}
+
+function configureCommonSession(targetSession) {
+  targetSession.setPermissionCheckHandler(
+    (_contents, permission) => permission === 'fullscreen' || permission === 'clipboard-sanitized-write',
+  );
+  targetSession.setPermissionRequestHandler((_contents, permission, callback) => {
+    callback(permission === 'fullscreen' || permission === 'clipboard-sanitized-write');
+  });
+
+  targetSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    details.requestHeaders.DNT = '1';
+    details.requestHeaders['Sec-GPC'] = '1';
+
+    // Google rejects a browser that claims to be Chrome but does not match
+    // Chrome's other signals. Its sign-in pages accept Electron's own user
+    // agent, so use it for those hosts only.
+    if (isGoogleAuthUrl(details.url)) {
+      details.requestHeaders['User-Agent'] = electronUserAgent;
+    }
+
+    callback({ requestHeaders: details.requestHeaders });
+  });
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 860,
+    minWidth: 760,
+    minHeight: 500,
+    show: false,
+    frame: false,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#080a0e' : '#f4f6f9',
+    title: APP_NAME,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webviewTag: true,
+      spellcheck: false,
+    },
+  });
+
+  mainWindow.loadFile(path.join(__dirname, 'browser.html'));
+  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.on('maximize', () => sendToShell('win:maximized-change', true));
+  mainWindow.on('unmaximize', () => sendToShell('win:maximized-change', false));
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+
+  mainWindow.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    webPreferences.preload = path.join(__dirname, 'webview-preload.js');
+    webPreferences.nodeIntegration = false;
+    webPreferences.nodeIntegrationInSubFrames = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    webPreferences.webSecurity = true;
+    webPreferences.allowRunningInsecureContent = false;
+    webPreferences.webviewTag = false;
+
+    const requestedPartition = params.partition;
+    if (
+      requestedPartition &&
+      requestedPartition !== PARTITION &&
+      requestedPartition !== PRIVATE_PARTITION
+    ) {
+      event.preventDefault();
+      return;
+    }
+    webPreferences.partition =
+      requestedPartition === PRIVATE_PARTITION ? PRIVATE_PARTITION : PARTITION;
+    if (params.src && !HTTP_URL.test(params.src) && params.src !== 'about:blank') {
+      event.preventDefault();
+    }
+  });
+}
+
+function wireGuestHardening() {
+  app.on('web-contents-created', (_event, contents) => {
+    if (contents.getType() !== 'webview') return;
+
+    contents.setWindowOpenHandler(({ url }) => {
+      if (HTTP_URL.test(url)) {
+        sendToShell('tabs:open-url', {
+          url,
+          private: contents.session === privateSession,
+        });
+      } else if (/^mailto:/i.test(url)) {
+        shell.openExternal(url).catch(() => {});
+      }
+      return { action: 'deny' };
+    });
+
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      const command = shortcutFor((input.key || '').toLowerCase(), {
+        ctrl: input.control || input.meta,
+        alt: input.alt,
+        shift: input.shift,
+      });
+      if (!command) return;
+      event.preventDefault();
+      sendToShell('app:shortcut', command);
+    });
+
+    contents.on('context-menu', (_event, params) => showContextMenu(contents, params));
+
+    contents.on('will-navigate', (event, url) => {
+      if (HTTP_URL.test(url) || url.startsWith('about:')) return;
+      event.preventDefault();
+      if (/^mailto:/i.test(url)) shell.openExternal(url).catch(() => {});
+    });
+
+    contents.on('did-start-navigation', (_event, url, isInPlace, isMainFrame) => {
+      if (!isMainFrame || isInPlace) return;
+      blockedKeysByTab.delete(contents.id);
+      contents.setUserAgent(isGoogleAuthUrl(url) ? electronUserAgent : chromeUserAgent);
+    });
+
+    contents.on('destroyed', () => blockedKeysByTab.delete(contents.id));
+
+    contents.on('enter-html-full-screen', () => mainWindow?.setFullScreen(true));
+    contents.on('leave-html-full-screen', () => mainWindow?.setFullScreen(false));
+  });
+}
+
+function isGoogleAuthUrl(url) {
+  try {
+    const hostname = new URL(url).hostname;
+    return hostname === 'accounts.google.com' || hostname === 'accounts.youtube.com';
+  } catch {
+    return false;
+  }
+}
+
+function shortcutFor(key, { ctrl, alt, shift }) {
+  if (ctrl && !alt) {
+    if (key === 'tab') return shift ? 'prev-tab' : 'next-tab';
+    if (shift && key === 'n') return 'new-private-tab';
+    if (shift) return null;
+    if (key === 't' || key === 'n') return 'new-tab';
+    if (key === 'w') return 'close-tab';
+    if (key === 'l') return 'focus-address';
+    if (key === 'd') return 'toggle-bookmark';
+    if (key === 'r') return 'reload';
+    if (key === ',') return 'settings';
+  }
+  if (alt && !ctrl) {
+    if (key === 'arrowleft') return 'back';
+    if (key === 'arrowright') return 'forward';
+  }
+  if (key === 'f5') return 'reload';
+  return null;
+}
+
+function showContextMenu(contents, params) {
+  const items = [];
+  const isPrivate = contents.session === privateSession;
+
+  if (params.linkURL && HTTP_URL.test(params.linkURL)) {
+    items.push(
+      {
+        label: 'Open link in new tab',
+        click: () => sendToShell('tabs:open-url', { url: params.linkURL, private: isPrivate }),
+      },
+      { label: 'Copy link address', click: () => clipboard.writeText(params.linkURL) },
+      { type: 'separator' },
+    );
+  }
+
+  if (params.mediaType === 'image' && params.srcURL) {
+    if (HTTP_URL.test(params.srcURL)) {
+      items.push({
+        label: 'Open image in new tab',
+        click: () => sendToShell('tabs:open-url', { url: params.srcURL, private: isPrivate }),
+      });
+    }
+    items.push(
+      { label: 'Save image as…', click: () => contents.downloadURL(params.srcURL) },
+      { type: 'separator' },
+    );
+  }
+
+  if (params.isEditable) {
+    items.push(
+      { role: 'cut' },
+      { role: 'copy' },
+      { role: 'paste' },
+      { type: 'separator' },
+      { role: 'selectAll' },
+      { type: 'separator' },
+    );
+  } else if (params.selectionText) {
+    items.push({ role: 'copy' }, { type: 'separator' });
+  }
+
+  items.push(
+    { label: 'Back', enabled: contents.canGoBack(), click: () => contents.goBack() },
+    { label: 'Forward', enabled: contents.canGoForward(), click: () => contents.goForward() },
+    { label: 'Reload', click: () => contents.reload() },
+  );
+
+  Menu.buildFromTemplate(items).popup({ window: mainWindow });
+}
+
+function registerIpc() {
+  ipcMain.on('win:minimize', () => mainWindow?.minimize());
+  ipcMain.on('win:toggle-maximize', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+  });
+  ipcMain.on('win:close', () => mainWindow?.close());
+  ipcMain.on('app:quit', () => app.quit());
+
+  ipcMain.handle('win:is-maximized', () => Boolean(mainWindow?.isMaximized()));
+
+  ipcMain.handle('update:get', () => ({
+    ready: Boolean(updateReadyVersion),
+    version: updateReadyVersion,
+  }));
+
+  ipcMain.on('update:install', () => {
+    if (updateReadyVersion) autoUpdater.quitAndInstall();
+  });
+
+  ipcMain.handle('private:clear', async () => {
+    if (!privateSession) return false;
+    try {
+      await privateSession.clearStorageData();
+      await privateSession.clearCache();
+      await privateSession.clearAuthCache();
+    } catch (error) {
+      console.error('[aegis] could not clear private data:', error.message);
+    }
+    return true;
+  });
+
+  ipcMain.handle('settings:get', () => ({
+    settings: { ...settings },
+    meta: buildMeta(),
+  }));
+
+  ipcMain.handle('settings:update', (_event, patch) => {
+    settings = sanitizeSettings({
+      ...settings,
+      ...(patch && typeof patch === 'object' ? patch : {}),
+    });
+    writeSettings();
+    nativeTheme.themeSource = settings.theme;
+    applyAdblockSetting();
+    return { settings: { ...settings }, meta: buildMeta() };
+  });
+
+  ipcMain.handle('app:open-external', (_event, url) => {
+    if (typeof url !== 'string' || !/^(https?|mailto):/i.test(url)) return false;
+    shell.openExternal(url).catch(() => {});
+    return true;
+  });
+}
+
+function buildMeta() {
+  return {
+    blockerStatus: { ...blockerStatus },
+    blockedThisSession,
+    appInfo: {
+      name: APP_NAME,
+      version: app.getVersion(),
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+    },
+    platform: process.platform,
+  };
+}
+
+async function initBlocker() {
+  const caching = {
+    path: path.join(app.getPath('userData'), 'adblock-engine.bin'),
+    read: fsp.readFile,
+    write: fsp.writeFile,
+  };
+  let usedFallback = false;
+
+  try {
+    blocker = await ElectronBlocker.fromPrebuiltAdsAndTracking(
+      (url, init) => net.fetch(url, init),
+      caching,
+    );
+  } catch (error) {
+    usedFallback = true;
+    console.warn(
+      '[aegis] online filter lists are not available, using the built-in list:',
+      error?.message || error,
+    );
+    try {
+      blocker = ElectronBlocker.parse(FALLBACK_FILTERS);
+    } catch (parseError) {
+      blockerStatus = {
+        state: 'error',
+        error: parseError.message,
+        fallback: false,
+        networkFilters: 0,
+        cosmeticFilters: 0,
+        lists: 0,
+      };
+      sendToShell('blocker:status', blockerStatus);
+      return;
+    }
+  }
+
+  try {
+    const extra = ElectronBlocker.parse(YOUTUBE_FILTERS);
+    const extraFilters = extra.getFilters();
+    blocker.update({
+      newNetworkFilters: extraFilters.networkFilters,
+      newCosmeticFilters: extraFilters.cosmeticFilters,
+    });
+  } catch (error) {
+    console.error('[aegis] could not add YouTube filters:', error.message);
+  }
+
+  const filters = blocker.getFilters();
+  blockerStatus = {
+    state: 'ready',
+    error: null,
+    fallback: usedFallback,
+    networkFilters: filters.networkFilters.length,
+    cosmeticFilters: filters.cosmeticFilters.length,
+    lists: blocker.lists.size,
+  };
+
+  blocker.on('request-blocked', onRequestBlocked);
+  blocker.on('request-redirected', onRequestBlocked);
+  applyAdblockSetting();
+
+  console.log(
+    `[aegis] ad blocker ready: ${blockerStatus.networkFilters} network filters, ` +
+      `${blockerStatus.cosmeticFilters} cosmetic filters, ${blockerStatus.lists} lists`,
+  );
+  sendToShell('blocker:status', blockerStatus);
+}
+
+function setupAutoUpdater() {
+  if (!app.isPackaged || process.platform !== 'win32') return;
+
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('error', (error) => {
+    console.error('[aegis] update error:', error?.message || error);
+  });
+  autoUpdater.on('update-available', (info) => {
+    console.log(`[aegis] update available: ${info.version}`);
+  });
+  autoUpdater.on('update-downloaded', (info) => {
+    updateReadyVersion = info.version;
+    console.log(`[aegis] update downloaded: ${info.version}`);
+    sendToShell('update:ready', { version: info.version });
+  });
+
+  const check = () => {
+    autoUpdater.checkForUpdates().catch((error) => {
+      console.error('[aegis] update check failed:', error?.message || error);
+    });
+  };
+
+  check();
+  setInterval(check, 4 * 60 * 60 * 1000);
+}
+
+function applyAdblockSetting() {
+  if (!blocker || !browserSession) return;
+  try {
+    const enabled = blocker.isBlockingEnabled(browserSession);
+    if (settings.adblock && !enabled) blocker.enableBlockingInSession(browserSession);
+    else if (!settings.adblock && enabled) blocker.disableBlockingInSession(browserSession);
+  } catch (error) {
+    console.error('[aegis] could not change ad blocking:', error.message);
+  }
+  applyPrivateAdblock();
+}
+
+function applyPrivateAdblock() {
+  if (!blocker || !privateSession || privateBlockingEnabled) return;
+  try {
+    // Keep the listeners installed and check the setting inside them. Removing
+    // and re-adding webRequest listeners did not restart blocking reliably.
+    privateSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
+      if (!settings.adblock) return callback({});
+      return blocker.onBeforeRequest(details, callback);
+    });
+    privateSession.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, (details, callback) => {
+      if (!settings.adblock) return callback({});
+      return blocker.onHeadersReceived(details, callback);
+    });
+    privateBlockingEnabled = true;
+  } catch (error) {
+    console.error('[aegis] could not set up private ad blocking:', error.message);
+  }
+}
+
+function onRequestBlocked(request) {
+  if (!request) return;
+
+  const tabId = request.tabId || 0;
+  let key = request.url || '';
+  try {
+    const parsed = new URL(key);
+    key = parsed.hostname + parsed.pathname;
+  } catch {
+    /* keep the raw URL */
+  }
+  let keys = blockedKeysByTab.get(tabId);
+  if (!keys) {
+    keys = new Set();
+    blockedKeysByTab.set(tabId, keys);
+  }
+
+  // Some players retry the same blocked ad endlessly. Count each resource once
+  // per page so the shield shows a useful number and the UI is not flooded.
+  if (key && keys.has(key)) return;
+  if (key) {
+    if (keys.size > 5000) keys.clear();
+    keys.add(key);
+  }
+
+  blockedThisSession += 1;
+  let host = '';
+  try {
+    host = new URL(request.url).hostname.replace(/^www\./, '');
+  } catch {
+    host = '';
+  }
+  sendToShell('blocker:blocked', { tabId, host });
+}
+
+function sendToShell(channel, payload) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const contents = mainWindow.webContents;
+  if (!contents || contents.isDestroyed()) return;
+  contents.send(channel, payload);
+}

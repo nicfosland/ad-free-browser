@@ -1,0 +1,8 @@
+node_modules/
+dist/
+out/
+*.log
+installers/*.exe
+installers/*.dmg
+installers/*.zip
+installers/*.blockmap
