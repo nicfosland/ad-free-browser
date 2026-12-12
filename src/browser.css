@@ -1506,6 +1506,67 @@ body.mac .window-controls {
   background: var(--accent-strong);
 }
 
+.password-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 190px;
+  margin: 12px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.password-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+
+.password-item:hover {
+  background: var(--hover);
+}
+
+.password-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.password-user {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.password-site {
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+.password-remove {
+  flex: none;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.password-remove:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.password-empty {
+  padding: 6px 8px;
+  color: var(--faint);
+  font-size: 12px;
+}
+
 .setting-row {
   display: flex;
   align-items: center;
@@ -1671,6 +1732,39 @@ select:focus {
 }
 
 /* Update notice */
+
+.save-login-bar {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+}
+
+.save-login-copy {
+  display: flex;
+  max-width: 360px;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.save-login-copy strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.save-login-copy span {
+  color: var(--muted);
+  font-size: 11.5px;
+}
 
 .update-toast {
   position: fixed;

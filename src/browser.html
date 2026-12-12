@@ -325,6 +325,21 @@
             </section>
 
             <section class="setting-section">
+              <h2>Passwords</h2>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <div class="setting-name">Saved logins</div>
+                  <div class="setting-desc" id="passwords-status">Aegis fills saved logins and asks before it saves a new one.</div>
+                </div>
+                <div class="update-actions">
+                  <button class="update-btn" id="passwords-import" type="button">Import</button>
+                </div>
+              </div>
+              <ul class="password-list" id="password-list"></ul>
+              <input type="file" id="password-file" accept=".csv,text/csv" hidden />
+            </section>
+
+            <section class="setting-section">
               <h2>Updates</h2>
               <div class="setting-row">
                 <div class="setting-copy">
@@ -349,6 +364,15 @@
           </div>
         </div>
       </main>
+    </div>
+
+    <div class="save-login-bar" id="save-login-bar" hidden>
+      <div class="save-login-copy">
+        <strong>Save this login?</strong>
+        <span id="save-login-text">Aegis can fill it the next time.</span>
+      </div>
+      <button class="update-btn primary" id="save-login-save" type="button">Save</button>
+      <button class="update-btn" id="save-login-dismiss" type="button">Not now</button>
     </div>
 
     <div class="update-toast" id="update-toast" hidden>

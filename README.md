@@ -8,6 +8,7 @@ A quiet, ad-free desktop web browser. It is built on Electron and Chromium, and 
 - Private tabs with a separate in-memory session. Cookies and sign-ins do not mix with normal tabs.
 - Address bar that opens URLs or searches with your chosen engine.
 - Bookmarks bar with a star button, middle-click open, and `Ctrl+D`.
+- Saved logins that fill a page and ask before they save a new one, with CSV import from other browsers.
 - Ad and tracker blocking with EasyList and EasyPrivacy, plus cosmetic filtering.
 - YouTube video ads are removed before the player reads them.
 - Live count of blocked ads and trackers for each page, with the top blocked domains.
@@ -70,6 +71,19 @@ The `installers/` folder holds local copies for sharing. Large installer files a
 | `Alt+Left` / `Alt+Right` | Back or forward |
 | `Ctrl+,` | Settings |
 
+## Passwords
+
+Aegis offers a saved login when you click a password field, and it asks before it saves a new login. Saved passwords are encrypted with the operating system key store: Windows DPAPI, or the macOS Keychain. Other apps cannot read them.
+
+To import, export a CSV file from your old browser, then open **Settings > Passwords > Import**.
+
+- **Chrome:** open `chrome://password-manager/settings` and choose **Download file**.
+- **Edge:** open `edge://settings/passwords` and choose **Export passwords**.
+- **Firefox:** open `about:logins`, open the menu, and choose **Export passwords**.
+- **Safari:** open the Passwords app, then **File > Export All Passwords**.
+
+Aegis reads the `url`, `username`, and `password` columns. It updates a login that has the same site and username. It skips rows without a web address.
+
 ## Private tabs
 
 A private tab uses its own in-memory session. It does not share cookies, storage, or sign-ins with normal tabs. When you close the last private tab, Aegis clears the private session. Network ad and tracker blocking works in private tabs. Cosmetic filters are not applied there yet.
@@ -90,7 +104,7 @@ src/preload.js          Safe bridge between the main process and the UI
 src/browser.html        Browser shell markup
 src/browser.css         Browser shell styles
 src/browser.js          Tabs, navigation, bookmarks, shield UI, settings
-src/webview-preload.js  YouTube ad filtering for webviews
+src/webview-preload.js  YouTube ad filtering and saved-login filling for webviews
 src/fallback-filters.js Offline blocklist used when filter downloads fail
 assets/icon.png         App icon used by the installers
 ```
@@ -102,3 +116,5 @@ assets/icon.png         App icon used by the installers
 - YouTube changes its player often. The YouTube ad filter may need updates when it changes.
 - Some sites may not support every Chromium feature, such as DRM video.
 - The update check needs a public GitHub release. Without one, the button reports that it cannot reach GitHub.
+- Password import reads CSV files only. Aegis does not read browser database files.
+- The macOS build is unsigned. The Keychain may ask again for access to saved passwords after an update.

@@ -29,6 +29,15 @@ contextBridge.exposeInMainWorld('aegis', {
   tabs: {
     onOpenUrl: (callback) => subscribe('tabs:open-url', callback),
   },
+  passwords: {
+    list: () => ipcRenderer.invoke('passwords:list'),
+    forSite: (host) => ipcRenderer.invoke('passwords:for-site', host),
+    save: (entry) => ipcRenderer.invoke('passwords:save', entry),
+    remove: (id) => ipcRenderer.invoke('passwords:delete', id),
+    import: (csv) => ipcRenderer.invoke('passwords:import', csv),
+    fill: (payload) => ipcRenderer.invoke('passwords:fill', payload),
+    onChange: (callback) => subscribe('passwords:changed', callback),
+  },
   private: {
     clear: () => ipcRenderer.invoke('private:clear'),
   },

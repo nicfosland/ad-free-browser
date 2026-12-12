@@ -8,9 +8,12 @@ const {
   ipcMain,
   nativeTheme,
   net,
+  safeStorage,
   session,
   shell,
+  webContents,
 } = require('electron');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
@@ -36,6 +39,13 @@ const DEFAULTS = Object.freeze({
 });
 const SEARCH_ENGINES = new Set(['duckduckgo', 'brave', 'google', 'bing', 'ecosia', 'startpage']);
 const THEMES = new Set(['dark', 'light', 'system']);
+const PASSWORDS_FILE = 'passwords.json';
+// Chrome, Edge, Firefox, and Safari all export these columns under these names.
+const IMPORT_COLUMNS = {
+  url: ['url', 'website', 'login_uri', 'web address', 'origin'],
+  username: ['username', 'login', 'user', 'login name'],
+  password: ['password', 'pass'],
+};
 const HTTP_URL = /^https?:\/\//i;
 const YOUTUBE_FILTERS = `
 ! Aegis YouTube ad rules
@@ -67,6 +77,8 @@ let chromeUserAgent = '';
 let privateSession = null;
 let privateBlockingEnabled = false;
 let updateReadyVersion = null;
+let passwordEntries = [];
+let passwordsPath = '';
 const blockedKeysByTab = new Map();
 
 app.setName(APP_NAME);
@@ -85,6 +97,8 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     settingsPath = path.join(app.getPath('userData'), 'settings.json');
     settings = readSettings();
+    passwordsPath = path.join(app.getPath('userData'), PASSWORDS_FILE);
+    passwordEntries = readPasswordEntries();
     nativeTheme.themeSource = settings.theme;
     configureSession();
     configurePrivateSession();
@@ -223,6 +237,231 @@ function writeSettings() {
   fsp
     .writeFile(settingsPath, JSON.stringify(settings, null, 2))
     .catch((error) => console.error('[aegis] could not save settings:', error.message));
+}
+
+function readPasswordEntries() {
+  try {
+    const data = JSON.parse(fs.readFileSync(passwordsPath, 'utf8'));
+    const list = Array.isArray(data?.entries) ? data.entries : [];
+    return list
+      .filter((entry) => entry && entry.id && entry.host && entry.secret)
+      .map((entry) => ({
+        id: String(entry.id),
+        host: String(entry.host),
+        url: String(entry.url || ''),
+        username: String(entry.username || ''),
+        secret: String(entry.secret),
+        updatedAt: Number(entry.updatedAt) || 0,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function writePasswordEntries() {
+  if (!passwordsPath) return;
+  try {
+    fs.writeFileSync(
+      passwordsPath,
+      JSON.stringify({ version: 1, entries: passwordEntries }, null, 2),
+    );
+    try {
+      fs.chmodSync(passwordsPath, 0o600);
+    } catch {
+      // Windows does not use file modes.
+    }
+  } catch (error) {
+    console.error('[aegis] could not save passwords:', error.message);
+  }
+}
+
+function canStorePasswords() {
+  try {
+    return safeStorage.isEncryptionAvailable();
+  } catch {
+    return false;
+  }
+}
+
+function encryptPassword(value) {
+  if (!canStorePasswords()) throw new Error('This computer cannot store passwords safely.');
+  return safeStorage.encryptString(value).toString('base64');
+}
+
+function decryptPassword(secret) {
+  return safeStorage.decryptString(Buffer.from(secret, 'base64'));
+}
+
+function hostFromUrl(url) {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+function hostMatches(entryHost, pageHost) {
+  if (!entryHost || !pageHost) return false;
+  return (
+    pageHost === entryHost ||
+    pageHost.endsWith(`.${entryHost}`) ||
+    entryHost.endsWith(`.${pageHost}`)
+  );
+}
+
+function publicPassword(entry) {
+  return {
+    id: entry.id,
+    host: entry.host,
+    username: entry.username,
+    updatedAt: entry.updatedAt,
+  };
+}
+
+function savePassword(payload) {
+  const url = typeof payload?.url === 'string' ? payload.url : '';
+  const host = hostFromUrl(url);
+  const username = String(payload?.username || '').trim();
+  const password = String(payload?.password || '');
+
+  if (!host) return { ok: false, error: 'This page has no address to save against.' };
+  if (!password) return { ok: false, error: 'The password is empty.' };
+
+  let secret;
+  try {
+    secret = encryptPassword(password);
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+
+  const existing = passwordEntries.find(
+    (entry) => entry.host === host && entry.username === username,
+  );
+  if (existing) {
+    existing.secret = secret;
+    existing.url = url;
+    existing.updatedAt = Date.now();
+  } else {
+    passwordEntries.push({
+      id: crypto.randomUUID(),
+      host,
+      url,
+      username,
+      secret,
+      updatedAt: Date.now(),
+    });
+  }
+
+  writePasswordEntries();
+  return { ok: true, created: !existing };
+}
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quoted) {
+      if (char === '"') {
+        if (text[index + 1] === '"') {
+          field += '"';
+          index += 1;
+        } else {
+          quoted = false;
+        }
+      } else {
+        field += char;
+      }
+    } else if (char === '"') {
+      quoted = true;
+    } else if (char === ',') {
+      row.push(field);
+      field = '';
+    } else if (char === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else if (char !== '\r') {
+      field += char;
+    }
+  }
+
+  if (field || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+
+  return rows.filter((cells) => cells.some((cell) => cell.trim() !== ''));
+}
+
+function columnIndex(header, names) {
+  return header.findIndex((cell) => names.includes(cell.trim().toLowerCase()));
+}
+
+function importPasswords(text) {
+  if (!canStorePasswords()) {
+    return { ok: false, error: 'This computer cannot store passwords safely.' };
+  }
+
+  const rows = parseCsv(String(text || ''));
+  if (rows.length < 2) return { ok: false, error: 'The file has no password rows.' };
+
+  const urlIndex = columnIndex(rows[0], IMPORT_COLUMNS.url);
+  const userIndex = columnIndex(rows[0], IMPORT_COLUMNS.username);
+  const passIndex = columnIndex(rows[0], IMPORT_COLUMNS.password);
+  if (urlIndex < 0 || userIndex < 0 || passIndex < 0) {
+    return { ok: false, error: 'The file needs url, username, and password columns.' };
+  }
+
+  let added = 0;
+  let updated = 0;
+  let skipped = 0;
+
+  for (const cells of rows.slice(1)) {
+    const url = (cells[urlIndex] || '').trim();
+    const username = (cells[userIndex] || '').trim();
+    const password = cells[passIndex] || '';
+    const host = hostFromUrl(url);
+    if (!host || !password) {
+      skipped += 1;
+      continue;
+    }
+
+    let secret;
+    try {
+      secret = encryptPassword(password);
+    } catch {
+      skipped += 1;
+      continue;
+    }
+
+    const existing = passwordEntries.find(
+      (entry) => entry.host === host && entry.username === username,
+    );
+    if (existing) {
+      existing.secret = secret;
+      existing.url = url;
+      existing.updatedAt = Date.now();
+      updated += 1;
+    } else {
+      passwordEntries.push({
+        id: crypto.randomUUID(),
+        host,
+        url,
+        username,
+        secret,
+        updatedAt: Date.now(),
+      });
+      added += 1;
+    }
+  }
+
+  writePasswordEntries();
+  return { ok: true, added, updated, skipped };
 }
 
 function configureSession() {
@@ -586,6 +825,60 @@ function registerIpc() {
     nativeTheme.themeSource = settings.theme;
     applyAdblockSetting();
     return { settings: { ...settings }, meta: buildMeta() };
+  });
+
+  ipcMain.handle('passwords:list', () => passwordEntries.map(publicPassword));
+
+  ipcMain.handle('passwords:for-site', (_event, host) => {
+    const pageHost = String(host || '').toLowerCase();
+    return passwordEntries
+      .filter((entry) => hostMatches(entry.host, pageHost))
+      .map((entry) => ({ id: entry.id, username: entry.username }));
+  });
+
+  ipcMain.handle('passwords:save', (_event, payload) => {
+    const result = savePassword(payload || {});
+    if (result.ok) sendToShell('passwords:changed', {});
+    return result;
+  });
+
+  ipcMain.handle('passwords:delete', (_event, id) => {
+    const wanted = String(id || '');
+    const before = passwordEntries.length;
+    passwordEntries = passwordEntries.filter((entry) => entry.id !== wanted);
+    if (passwordEntries.length === before) {
+      return { ok: false, error: 'That login is not in the list.' };
+    }
+    writePasswordEntries();
+    sendToShell('passwords:changed', {});
+    return { ok: true };
+  });
+
+  ipcMain.handle('passwords:import', (_event, text) => {
+    const result = importPasswords(text);
+    if (result.ok) sendToShell('passwords:changed', {});
+    return result;
+  });
+
+  ipcMain.handle('passwords:fill', (_event, payload) => {
+    const guestId = Number(payload?.guestId);
+    const entry = passwordEntries.find((item) => item.id === String(payload?.id || ''));
+    if (!entry || !guestId) return { ok: false, error: 'That login is not in the list.' };
+
+    const contents = webContents.fromId(guestId);
+    if (!contents || contents.isDestroyed()) {
+      return { ok: false, error: 'This page is not open.' };
+    }
+
+    let password;
+    try {
+      password = decryptPassword(entry.secret);
+    } catch {
+      return { ok: false, error: 'Could not read the saved password.' };
+    }
+
+    contents.send('aegis:fill', { username: entry.username, password });
+    return { ok: true };
   });
 
   ipcMain.handle('app:open-external', (_event, url) => {

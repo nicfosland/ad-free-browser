@@ -44,6 +44,8 @@ const state = {
   sessionBlocked: 0,
   updateDownloading: false,
   updateVersion: '',
+  knownLogins: new Set(),
+  pendingLogin: null,
 };
 
 const els = {
@@ -117,6 +119,14 @@ const els = {
   updateText: document.getElementById('update-text'),
   updateInstall: document.getElementById('update-install'),
   updateDismiss: document.getElementById('update-dismiss'),
+  passwordList: document.getElementById('password-list'),
+  passwordStatus: document.getElementById('passwords-status'),
+  passwordsImport: document.getElementById('passwords-import'),
+  passwordFile: document.getElementById('password-file'),
+  saveLoginBar: document.getElementById('save-login-bar'),
+  saveLoginText: document.getElementById('save-login-text'),
+  saveLoginSave: document.getElementById('save-login-save'),
+  saveLoginDismiss: document.getElementById('save-login-dismiss'),
 };
 
 let chromeFrame = 0;
@@ -176,6 +186,13 @@ function bindEvents() {
   els.reloadBtn.addEventListener('click', reloadActive);
   els.bookmarkBtn.addEventListener('click', toggleBookmarkActive);
   els.updateCheck.addEventListener('click', runUpdateCheck);
+  els.saveLoginSave.addEventListener('click', savePendingLogin);
+  els.saveLoginDismiss.addEventListener('click', () => {
+    if (state.pendingLogin) state.knownLogins.add(loginKey(state.pendingLogin));
+    hideSaveLoginBar();
+  });
+  els.passwordsImport.addEventListener('click', () => els.passwordFile.click());
+  els.passwordFile.addEventListener('change', importPasswordFile);
   els.updateDownload.addEventListener('click', () => {
     const action = els.updateDownload.dataset.action;
     if (action === 'install') {
@@ -295,6 +312,9 @@ function subscribeEvents() {
   api.app.onShortcut(handleShortcut);
   api.window.onMaximizedChange(updateWindowControls);
   api.updates.onReady((payload) => showUpdateToast(payload?.version));
+  api.passwords.onChange(() => {
+    if (els.settingsModal.classList.contains('open')) renderPasswords();
+  });
   api.updates.onProgress((payload) => {
     if (!state.updateDownloading || !payload || payload.done) return;
     if (payload.total) {
@@ -677,6 +697,7 @@ function refreshGuestId(tab) {
 }
 
 function bindWebview(tab, webview) {
+  webview.addEventListener('ipc-message', (event) => handleGuestMessage(tab, webview, event));
   webview.addEventListener('did-attach', () => refreshGuestId(tab));
   webview.addEventListener('dom-ready', () => refreshGuestId(tab));
 
@@ -1353,9 +1374,157 @@ function friendlyError(code, description) {
   }
 }
 
+function loginKey(login) {
+  return `${login.host}|${login.username}|${login.password}`;
+}
+
+function handleGuestMessage(tab, webview, event) {
+  const payload = event.args?.[0] || {};
+
+  if (event.channel === 'aegis:login-focus') {
+    api.passwords
+      .forSite(String(payload.host || ''))
+      .then((options) => {
+        if (!options?.length) return;
+        try {
+          webview.send('aegis:login-options', options);
+        } catch {
+          // The page closed before the list arrived.
+        }
+      })
+      .catch(() => {});
+    return;
+  }
+
+  if (event.channel === 'aegis:fill-request') {
+    api.passwords
+      .fill({ guestId: tab.webContentsId, id: String(payload.id || '') })
+      .catch(() => {});
+    return;
+  }
+
+  if (event.channel === 'aegis:login-submit') {
+    offerToSaveLogin(tab, payload);
+  }
+}
+
+function offerToSaveLogin(tab, payload) {
+  if (tab.private) return;
+
+  const host = String(payload.host || '').trim();
+  const username = String(payload.username || '');
+  const password = String(payload.password || '');
+  if (!host || !password) return;
+
+  const login = { host, username, password, url: String(payload.url || '') };
+  if (state.knownLogins.has(loginKey(login))) return;
+
+  state.pendingLogin = login;
+  els.saveLoginText.textContent = username
+    ? `Save ${username} for ${host}?`
+    : `Save a login for ${host}?`;
+  els.saveLoginSave.disabled = false;
+  els.saveLoginBar.hidden = false;
+}
+
+async function savePendingLogin() {
+  const pending = state.pendingLogin;
+  if (!pending) return;
+
+  els.saveLoginSave.disabled = true;
+  const result = await api.passwords.save(pending).catch(() => null);
+  els.saveLoginSave.disabled = false;
+
+  if (result?.ok) {
+    state.knownLogins.add(loginKey(pending));
+    hideSaveLoginBar();
+    return;
+  }
+
+  els.saveLoginText.textContent = result?.error || 'Could not save this login.';
+}
+
+function hideSaveLoginBar() {
+  els.saveLoginBar.hidden = true;
+  state.pendingLogin = null;
+}
+
+async function renderPasswords() {
+  let entries = [];
+  try {
+    entries = await api.passwords.list();
+  } catch {
+    entries = [];
+  }
+
+  els.passwordList.replaceChildren();
+
+  if (!entries.length) {
+    const empty = document.createElement('li');
+    empty.className = 'password-empty';
+    empty.textContent = 'No saved logins yet.';
+    els.passwordList.append(empty);
+    return;
+  }
+
+  for (const entry of entries) {
+    const item = document.createElement('li');
+    item.className = 'password-item';
+
+    const copy = document.createElement('div');
+    copy.className = 'password-copy';
+
+    const user = document.createElement('span');
+    user.className = 'password-user';
+    user.textContent = entry.username || 'No username';
+
+    const site = document.createElement('span');
+    site.className = 'password-site';
+    site.textContent = entry.host;
+
+    copy.append(user, site);
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'password-remove';
+    remove.textContent = 'Remove';
+    remove.addEventListener('click', async () => {
+      remove.disabled = true;
+      await api.passwords.remove(entry.id).catch(() => {});
+      renderPasswords();
+    });
+
+    item.append(copy, remove);
+    els.passwordList.append(item);
+  }
+}
+
+async function importPasswordFile() {
+  const file = els.passwordFile.files?.[0];
+  if (!file) return;
+
+  els.passwordStatus.textContent = 'Reading the file…';
+
+  try {
+    const text = await file.text();
+    const result = await api.passwords.import(text);
+    if (!result?.ok) {
+      els.passwordStatus.textContent = result?.error || 'Could not import the file.';
+      return;
+    }
+    els.passwordStatus.textContent = `Imported ${result.added} logins. Updated ${result.updated}. Skipped ${result.skipped}.`;
+    renderPasswords();
+  } catch {
+    els.passwordStatus.textContent = 'Could not read the file.';
+  } finally {
+    els.passwordFile.value = '';
+  }
+}
+
 function openSettings() {
   closePopovers();
   syncSettingsUI();
+  renderPasswords();
   els.settingsModal.classList.add('open');
   els.settingsModal.setAttribute('aria-hidden', 'false');
   window.setTimeout(() => els.settingsClose.focus(), 40);
