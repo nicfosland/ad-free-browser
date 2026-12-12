@@ -17,6 +17,11 @@ const path = require('node:path');
 const { ElectronBlocker } = require('@ghostery/adblocker-electron');
 const { autoUpdater } = require('electron-updater');
 const FALLBACK_FILTERS = require('./fallback-filters');
+const PUBLISH_TARGET = require('../package.json').build?.publish || {};
+const RELEASE_API =
+  PUBLISH_TARGET.owner && PUBLISH_TARGET.repo
+    ? `https://api.github.com/repos/${PUBLISH_TARGET.owner}/${PUBLISH_TARGET.repo}/releases/latest`
+    : '';
 
 const APP_NAME = 'Aegis';
 const PARTITION = 'persist:aegis';
@@ -465,6 +470,44 @@ function registerIpc() {
     if (updateReadyVersion) autoUpdater.quitAndInstall();
   });
 
+  ipcMain.handle('update:check', async () => {
+    const current = app.getVersion();
+    let release;
+
+    try {
+      release = await readLatestRelease();
+    } catch (error) {
+      console.error('[aegis] release check failed:', error?.message || error);
+      return { current, error: 'Could not reach GitHub. Check your connection and try again.' };
+    }
+
+    const latest = String(release.tag_name || '').replace(/^v/i, '');
+    const newer = Boolean(latest) && isNewerVersion(latest, current);
+    const assets = Array.isArray(release.assets) ? release.assets : [];
+    const installer = assets.find((asset) =>
+      process.platform === 'darwin'
+        ? /\.dmg$/i.test(asset.name || '')
+        : /\.exe$/i.test(asset.name || ''),
+    );
+    const auto = newer && app.isPackaged && process.platform === 'win32';
+
+    if (auto) {
+      autoUpdater.checkForUpdates().catch((error) => {
+        console.error('[aegis] update check failed:', error?.message || error);
+      });
+    }
+
+    return {
+      current,
+      latest,
+      newer,
+      auto,
+      ready: Boolean(updateReadyVersion),
+      pageUrl: release.html_url || '',
+      downloadUrl: installer?.browser_download_url || release.html_url || '',
+    };
+  });
+
   ipcMain.handle('private:clear', async () => {
     if (!privateSession) return false;
     try {
@@ -512,6 +555,31 @@ function buildMeta() {
     },
     platform: process.platform,
   };
+}
+
+async function readLatestRelease() {
+  if (!RELEASE_API) throw new Error('no release repository is configured');
+
+  const response = await net.fetch(RELEASE_API, {
+    headers: {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': `${APP_NAME}/${app.getVersion()}`,
+    },
+  });
+  if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+  return response.json();
+}
+
+function isNewerVersion(latest, current) {
+  const next = String(latest).split('.');
+  const now = String(current).split('.');
+
+  for (let index = 0; index < Math.max(next.length, now.length); index += 1) {
+    const a = Number.parseInt(next[index], 10) || 0;
+    const b = Number.parseInt(now[index], 10) || 0;
+    if (a !== b) return a > b;
+  }
+  return false;
 }
 
 async function initBlocker() {

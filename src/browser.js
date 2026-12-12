@@ -108,6 +108,9 @@ const els = {
   themeControl: document.getElementById('theme-control'),
   appVersion: document.getElementById('app-version'),
   runtimeInfo: document.getElementById('runtime-info'),
+  updateStatus: document.getElementById('update-status'),
+  updateCheck: document.getElementById('update-check'),
+  updateDownload: document.getElementById('update-download'),
   updateToast: document.getElementById('update-toast'),
   updateText: document.getElementById('update-text'),
   updateInstall: document.getElementById('update-install'),
@@ -170,6 +173,17 @@ function bindEvents() {
   els.forwardBtn.addEventListener('click', () => navigateHistory('forward'));
   els.reloadBtn.addEventListener('click', reloadActive);
   els.bookmarkBtn.addEventListener('click', toggleBookmarkActive);
+  els.updateCheck.addEventListener('click', runUpdateCheck);
+  els.updateDownload.addEventListener('click', () => {
+    const action = els.updateDownload.dataset.action;
+    if (action === 'install') {
+      api.updates.install();
+      return;
+    }
+    if (action === 'download' && els.updateDownload.dataset.url) {
+      api.app.openExternal(els.updateDownload.dataset.url);
+    }
+  });
 
   els.omnibox.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -289,6 +303,59 @@ function showUpdateToast(version) {
     ? `Aegis ${version} is ready. Restart to install.`
     : 'Aegis update is ready. Restart to install.';
   els.updateToast.hidden = false;
+}
+
+async function runUpdateCheck() {
+  els.updateCheck.disabled = true;
+  els.updateCheck.textContent = 'Checking';
+  els.updateStatus.textContent = 'Looking for the newest release on GitHub…';
+  els.updateDownload.hidden = true;
+  els.updateDownload.dataset.action = '';
+  els.updateDownload.dataset.url = '';
+
+  let result = null;
+  try {
+    result = await api.updates.check();
+  } catch (error) {
+    console.error('[aegis] could not check for updates', error);
+  } finally {
+    els.updateCheck.disabled = false;
+    els.updateCheck.textContent = 'Check';
+  }
+
+  if (!result) {
+    els.updateStatus.textContent = 'Could not check for updates. Try again later.';
+    return;
+  }
+  if (result.error) {
+    els.updateStatus.textContent = result.error;
+    return;
+  }
+  if (!result.newer) {
+    els.updateStatus.textContent = `Aegis ${result.current} is the newest version.`;
+    return;
+  }
+  if (result.ready) {
+    els.updateStatus.textContent = `Aegis ${result.latest} is ready to install.`;
+    els.updateDownload.textContent = 'Restart';
+    els.updateDownload.dataset.action = 'install';
+    els.updateDownload.hidden = false;
+    return;
+  }
+  if (result.auto) {
+    els.updateStatus.textContent = `Downloading Aegis ${result.latest}. A notice shows when it is ready.`;
+    return;
+  }
+
+  const moveIt =
+    api.platform === 'darwin'
+      ? 'Download it, then drag Aegis to Applications.'
+      : 'Download the new installer.';
+  els.updateStatus.textContent = `Aegis ${result.latest} is available. ${moveIt}`;
+  els.updateDownload.textContent = 'Download';
+  els.updateDownload.dataset.action = 'download';
+  els.updateDownload.dataset.url = result.downloadUrl || '';
+  els.updateDownload.hidden = false;
 }
 
 function onWindowKeydown(event) {

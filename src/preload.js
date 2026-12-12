@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('aegis', {
   },
   updates: {
     get: () => ipcRenderer.invoke('update:get'),
+    check: () => ipcRenderer.invoke('update:check'),
     install: () => ipcRenderer.send('update:install'),
     onReady: (callback) => subscribe('update:ready', callback),
   },

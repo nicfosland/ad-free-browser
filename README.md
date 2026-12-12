@@ -50,7 +50,7 @@ Pushes to `main` run `.github/workflows/build.yml`. The workflow builds the Wind
 
 The installed Windows app checks for updates when it starts and every 4 hours. When an update is ready, a notice appears in the bottom-right corner. Choose **Restart** to install it.
 
-macOS updates are manual. The macOS app does not check for updates. Download the new DMG from the latest release and drag Aegis to Applications again.
+Both apps also have **Settings > Updates > Check**. The app reads the newest release from GitHub. On Windows it downloads the update and shows the notice. On macOS it offers a **Download** button for the DMG. macOS updates are manual: download the new DMG and drag Aegis to Applications again.
 
 The GitHub repository must be public so the Windows app can read the release files. The local branch is `dev`; merge or push to `main` to start the workflow.
 
@@ -101,4 +101,4 @@ assets/icon.png         App icon used by the installers
 - Private tabs do not hide your activity from your network or your employer.
 - YouTube changes its player often. The YouTube ad filter may need updates when it changes.
 - Some sites may not support every Chromium feature, such as DRM video.
-- The window controls use a Windows-style layout.
+- The update check needs a public GitHub release. Without one, the button reports that it cannot reach GitHub.
