@@ -1,0 +1,82 @@
+name: Build installers
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            command: npm run dist:win
+          - os: macos-latest
+            command: npm run dist:mac
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Set build version
+        shell: bash
+        run: npm version "0.1.${GITHUB_RUN_NUMBER}" --no-git-tag-version
+
+      - name: Set update repository
+        shell: bash
+        run: |
+          npm pkg set build.publish.owner="${GITHUB_REPOSITORY_OWNER}"
+          npm pkg set build.publish.repo="${GITHUB_REPOSITORY#*/}"
+
+      - name: Build installers
+        run: ${{ matrix.command }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}-installers
+          if-no-files-found: warn
+          path: |
+            dist/Aegis-Setup-*.exe
+            dist/Aegis-Setup-*.blockmap
+            dist/Aegis-*.dmg
+            dist/Aegis-*.zip
+            dist/latest*.yml
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download installers
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: Aegis 0.1.${{ github.run_number }}
+          files: artifacts/*
+          generate_release_notes: true

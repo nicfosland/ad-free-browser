@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; connect-src 'self'; font-src 'self';"
+    />
+    <title>Aegis</title>
+    <link rel="stylesheet" href="browser.css" />
+  </head>
+  <body>
+    <svg class="svg-sprite" aria-hidden="true" focusable="false">
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 3 19 5.8v5.5c0 4.3-2.9 7.4-7 8.4-4.1-1-7-4.1-7-8.4V5.8L12 3Z" />
+      </symbol>
+      <symbol id="i-shield-check" viewBox="0 0 24 24">
+        <path d="M12 3 19 5.8v5.5c0 4.3-2.9 7.4-7 8.4-4.1-1-7-4.1-7-8.4V5.8L12 3Z" />
+        <path d="m8.8 12.1 2.2 2.2 4.3-4.5" />
+      </symbol>
+      <symbol id="i-back" viewBox="0 0 24 24">
+        <path d="m15 18-6-6 6-6" />
+      </symbol>
+      <symbol id="i-forward" viewBox="0 0 24 24">
+        <path d="m9 6 6 6-6 6" />
+      </symbol>
+      <symbol id="i-reload" viewBox="0 0 24 24">
+        <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+        <path d="M20 5v6h-6" />
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="M6 6l12 12M18 6 6 18" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14" />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="7" />
+        <path d="m20 20-3.5-3.5" />
+      </symbol>
+      <symbol id="i-more" viewBox="0 0 24 24">
+        <path d="M12 5.5h.01M12 12h.01M12 18.5h.01" />
+      </symbol>
+      <symbol id="i-mask" viewBox="0 0 24 24">
+        <path d="M3 10h18" />
+        <path d="M5 10l1.2 4.2a2.4 2.4 0 0 0 4.6.2L12 13l.2 1.4a2.4 2.4 0 0 0 4.6-.2L18 10" />
+        <path d="M8 10V7.5A2.5 2.5 0 0 1 10.5 5h3A2.5 2.5 0 0 1 16 7.5V10" />
+      </symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M3 12h18" />
+        <path d="M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z" />
+      </symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24">
+        <rect x="5" y="10" width="14" height="10" rx="2" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+      </symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24">
+        <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3" />
+        <path d="M1.5 14h5M9.5 8h5M17.5 16h5" />
+      </symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24">
+        <path d="M5 12h14" />
+      </symbol>
+      <symbol id="i-maximize" viewBox="0 0 24 24">
+        <rect x="5" y="5" width="14" height="14" rx="1.5" />
+      </symbol>
+      <symbol id="i-restore" viewBox="0 0 24 24">
+        <rect x="8" y="4" width="12" height="12" rx="1.5" />
+        <path d="M16 16v2.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 4 18.5v-9A1.5 1.5 0 0 1 5.5 8H8" />
+      </symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24">
+        <path d="M5 12h14M13 6l6 6-6 6" />
+      </symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24">
+        <path d="M12 3.5 21 20H3L12 3.5Z" />
+        <path d="M12 9v5M12 17.2h.01" />
+      </symbol>
+      <symbol id="i-star" viewBox="0 0 24 24">
+        <path d="m12 3.6 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8L12 3.6Z" />
+      </symbol>
+    </svg>
+
+    <div class="app">
+      <header class="titlebar">
+        <div class="brand" title="Aegis">
+          <svg class="icon logo" aria-hidden="true"><use href="#i-shield-check"></use></svg>
+        </div>
+
+        <div class="tabstrip">
+          <div class="tabs" id="tabs" role="tablist" aria-label="Tabs"></div>
+          <button class="new-tab-btn" id="new-tab-btn" type="button" title="New tab (Ctrl+T)" aria-label="New tab">
+            <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+          </button>
+        </div>
+
+        <div class="window-controls">
+          <button class="window-btn" id="win-min" type="button" title="Minimize" aria-label="Minimize">
+            <svg class="icon" aria-hidden="true"><use href="#i-minus"></use></svg>
+          </button>
+          <button class="window-btn" id="win-max" type="button" title="Maximize" aria-label="Maximize">
+            <svg class="icon" aria-hidden="true"><use id="win-max-icon" href="#i-maximize"></use></svg>
+          </button>
+          <button class="window-btn close" id="win-close" type="button" title="Close" aria-label="Close">
+            <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="toolbar">
+        <div class="nav-group">
+          <button class="tool-btn" id="back-btn" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>
+            <svg class="icon" aria-hidden="true"><use href="#i-back"></use></svg>
+          </button>
+          <button class="tool-btn" id="forward-btn" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>
+            <svg class="icon" aria-hidden="true"><use href="#i-forward"></use></svg>
+          </button>
+          <button class="tool-btn" id="reload-btn" type="button" title="Reload (Ctrl+R)" aria-label="Reload" disabled>
+            <svg class="icon" aria-hidden="true"><use id="reload-icon" href="#i-reload"></use></svg>
+          </button>
+        </div>
+
+        <form class="omnibox" id="omnibox" autocomplete="off">
+          <span class="site-icon" id="site-icon" title="Secure connection">
+            <svg class="icon" aria-hidden="true"><use id="site-icon-use" href="#i-shield"></use></svg>
+          </span>
+          <input
+            id="address-input"
+            type="text"
+            placeholder="Search or enter address"
+            aria-label="Address and search bar"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+          />
+          <button
+            class="bookmark-btn"
+            id="bookmark-btn"
+            type="button"
+            title="Bookmark this page (Ctrl+D)"
+            aria-label="Bookmark this page"
+            aria-pressed="false"
+            disabled
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg>
+          </button>
+        </form>
+
+        <div class="popover-anchor">
+          <button class="shield-btn" id="shield-btn" type="button" title="Privacy shield" aria-label="Privacy shield">
+            <svg class="icon" aria-hidden="true"><use href="#i-shield-check"></use></svg>
+            <span class="shield-count" id="shield-count" hidden>0</span>
+          </button>
+
+          <div class="popover shield-popover" id="shield-panel" role="dialog" aria-label="Privacy shield" aria-hidden="true">
+            <div class="popover-head">
+              <span class="popover-title">Privacy shield</span>
+              <span class="status-dot" id="shield-status-dot" data-state="loading"></span>
+            </div>
+            <div class="shield-big">
+              <span id="shield-big-count">0</span>
+              <span class="shield-big-label" id="shield-big-label">ads &amp; trackers blocked on this page</span>
+            </div>
+            <div class="domain-list" id="domain-list" hidden></div>
+            <div class="popover-row">
+              <div>
+                <div class="row-title">Block ads &amp; trackers</div>
+                <div class="row-desc" id="shield-filter-desc">Loading filter lists…</div>
+              </div>
+              <button class="switch" id="shield-switch" type="button" role="switch" aria-checked="true" aria-label="Block ads and trackers">
+                <span class="switch-knob"></span>
+              </button>
+            </div>
+            <button class="popover-link" id="shield-settings" type="button">Open privacy settings</button>
+          </div>
+        </div>
+
+        <div class="popover-anchor">
+          <button class="tool-btn" id="menu-btn" type="button" title="Menu" aria-label="Menu">
+            <svg class="icon" aria-hidden="true"><use href="#i-more"></use></svg>
+          </button>
+
+          <div class="popover menu-popover" id="menu-panel" role="menu" aria-label="Menu" aria-hidden="true">
+            <button class="menu-item" id="menu-new-tab" type="button" role="menuitem">
+              New tab <span class="menu-key">Ctrl+T</span>
+            </button>
+            <button class="menu-item" id="menu-private-tab" type="button" role="menuitem">
+              New private tab <span class="menu-key">Ctrl+Shift+N</span>
+            </button>
+            <button class="menu-item" id="menu-bookmark" type="button" role="menuitem" disabled>
+              <span id="menu-bookmark-label">Bookmark this page</span> <span class="menu-key">Ctrl+D</span>
+            </button>
+            <button class="menu-item" id="menu-settings" type="button" role="menuitem">
+              Settings <span class="menu-key">Ctrl+,</span>
+            </button>
+            <div class="menu-sep"></div>
+            <button class="menu-item danger" id="menu-quit" type="button" role="menuitem">Quit Aegis</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="bookmarks-bar" id="bookmarks-bar" hidden>
+        <div class="bookmarks" id="bookmarks" role="list" aria-label="Bookmarks"></div>
+      </div>
+
+      <main class="content">
+        <div class="views" id="views"></div>
+
+        <section class="newtab" id="newtab" aria-label="New tab">
+          <div class="newtab-inner">
+            <div class="newtab-eyebrow">
+              <svg class="icon" aria-hidden="true"><use id="newtab-eyebrow-icon" href="#i-shield-check"></use></svg>
+              <span id="newtab-eyebrow-text">Aegis</span>
+            </div>
+            <h1 class="greeting" id="greeting">Good evening</h1>
+            <p class="newtab-sub" id="newtab-sub">The web, without the noise.</p>
+
+            <form class="newtab-search" id="newtab-form" autocomplete="off">
+              <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+              <input
+                id="newtab-input"
+                type="text"
+                placeholder="Search the web"
+                aria-label="Search the web"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+              />
+              <button class="search-submit" type="submit" aria-label="Search">
+                <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+              </button>
+            </form>
+
+            <div class="quick-links" id="quick-links"></div>
+            <p class="quick-links-empty" id="quick-links-empty" hidden>Bookmark a page with the star to see it here.</p>
+            <p class="quick-links-more" id="quick-links-more" hidden>More bookmarks are in the bar above.</p>
+
+            <div class="protection-pill" id="protection-pill">
+              <svg class="icon" aria-hidden="true"><use href="#i-shield-check"></use></svg>
+              <span id="protection-text">Ad blocking is on</span>
+            </div>
+
+            <button class="private-link" id="newtab-private-btn" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-mask"></use></svg>
+              Open a private tab
+            </button>
+          </div>
+
+          <div class="shortcut-hint">
+            <kbd>Ctrl</kbd><kbd>T</kbd> new tab <span class="dot">·</span>
+            <kbd>Ctrl</kbd><kbd>L</kbd> address bar <span class="dot">·</span>
+            <kbd>Ctrl</kbd><kbd>W</kbd> close tab <span class="dot">·</span>
+            <kbd>Ctrl</kbd><kbd>D</kbd> bookmark <span class="dot">·</span>
+            <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>N</kbd> private
+          </div>
+        </section>
+
+        <div class="loading-bar" id="loading-bar" hidden></div>
+
+        <section class="error-view" id="error-view" hidden>
+          <div class="error-card">
+            <div class="error-icon">
+              <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+            </div>
+            <h1 id="error-title">This page could not load</h1>
+            <p id="error-message">The site may be offline, or the address may be wrong.</p>
+            <p class="error-url" id="error-url"></p>
+            <button class="primary-btn" id="error-retry" type="button">Try again</button>
+          </div>
+        </section>
+
+        <div class="modal" id="settings-modal" aria-hidden="true">
+          <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+            <header class="modal-head">
+              <h1 id="settings-title">Settings</h1>
+              <button class="icon-btn" id="settings-close" type="button" title="Close settings" aria-label="Close settings">
+                <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+              </button>
+            </header>
+
+            <section class="setting-section">
+              <h2>Search</h2>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <div class="setting-name">Search engine</div>
+                  <div class="setting-desc">Used when you type words in the address bar.</div>
+                </div>
+                <select id="search-engine" aria-label="Search engine">
+                  <option value="duckduckgo">DuckDuckGo</option>
+                  <option value="brave">Brave Search</option>
+                  <option value="google">Google</option>
+                  <option value="bing">Bing</option>
+                  <option value="ecosia">Ecosia</option>
+                  <option value="startpage">Startpage</option>
+                </select>
+              </div>
+            </section>
+
+            <section class="setting-section">
+              <h2>Privacy</h2>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <div class="setting-name">Block ads and trackers</div>
+                  <div class="setting-desc" id="filter-status">Loading filter lists…</div>
+                </div>
+                <button class="switch" id="adblock-switch" type="button" role="switch" aria-checked="true" aria-label="Block ads and trackers">
+                  <span class="switch-knob"></span>
+                </button>
+              </div>
+            </section>
+
+            <section class="setting-section">
+              <h2>Appearance</h2>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <div class="setting-name">Theme</div>
+                  <div class="setting-desc">Choose how Aegis looks.</div>
+                </div>
+                <div class="segmented" id="theme-control" role="group" aria-label="Theme">
+                  <button type="button" data-theme-choice="dark">Dark</button>
+                  <button type="button" data-theme-choice="light">Light</button>
+                  <button type="button" data-theme-choice="system">System</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="setting-section about">
+              <h2>About</h2>
+              <div class="about-line">
+                <span class="badge">Aegis <span id="app-version">0.1.0</span></span>
+                <span class="runtime" id="runtime-info"></span>
+              </div>
+              <p class="about-note">A quiet browser. No account, no AI, no noise.</p>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <div class="update-toast" id="update-toast" hidden>
+      <div class="update-toast-copy">
+        <strong>Aegis update ready</strong>
+        <span id="update-text">Restart to install the new version.</span>
+      </div>
+      <button class="update-toast-install" id="update-install" type="button">Restart</button>
+      <button class="update-toast-dismiss" id="update-dismiss" type="button" aria-label="Dismiss update notice">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+      </button>
+    </div>
+
+    <script src="browser.js"></script>
+  </body>
+</html>
