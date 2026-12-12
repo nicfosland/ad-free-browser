@@ -14,6 +14,8 @@ const {
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const { Readable, Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 const { ElectronBlocker } = require('@ghostery/adblocker-electron');
 const { autoUpdater } = require('electron-updater');
 const FALLBACK_FILTERS = require('./fallback-filters');
@@ -506,6 +508,56 @@ function registerIpc() {
       pageUrl: release.html_url || '',
       downloadUrl: installer?.browser_download_url || release.html_url || '',
     };
+  });
+
+  ipcMain.handle('update:download', async () => {
+    if (process.platform !== 'darwin') {
+      return { ok: false, error: 'Only the macOS build downloads the DMG.' };
+    }
+
+    let release;
+    try {
+      release = await readLatestRelease();
+    } catch (error) {
+      console.error('[aegis] release check failed:', error?.message || error);
+      return { ok: false, error: 'Could not reach GitHub. Check your connection and try again.' };
+    }
+
+    const assets = Array.isArray(release.assets) ? release.assets : [];
+    const asset = assets.find((item) => /\.dmg$/i.test(item.name || ''));
+    if (!asset) return { ok: false, error: 'This release has no DMG file.' };
+
+    const target = path.join(app.getPath('downloads'), asset.name);
+
+    try {
+      const response = await net.fetch(asset.browser_download_url, {
+        headers: { 'User-Agent': `${APP_NAME}/${app.getVersion()}` },
+      });
+      if (!response.ok || !response.body) throw new Error(`GitHub returned ${response.status}`);
+
+      const total = Number(response.headers.get('content-length')) || asset.size || 0;
+      let received = 0;
+      let lastSent = 0;
+      const counter = new Transform({
+        transform(chunk, _encoding, callback) {
+          received += chunk.length;
+          const now = Date.now();
+          if (now - lastSent > 250) {
+            lastSent = now;
+            sendToShell('update:progress', { received, total });
+          }
+          callback(null, chunk);
+        },
+      });
+
+      await pipeline(Readable.fromWeb(response.body), counter, fs.createWriteStream(target));
+      sendToShell('update:progress', { received, total, done: true });
+      await shell.openPath(target);
+      return { ok: true, file: target };
+    } catch (error) {
+      console.error('[aegis] update download failed:', error?.message || error);
+      return { ok: false, error: 'Could not download the update. Try again.' };
+    }
   });
 
   ipcMain.handle('private:clear', async () => {

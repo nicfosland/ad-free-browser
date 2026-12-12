@@ -42,6 +42,8 @@ const state = {
   settings: { searchEngine: 'duckduckgo', adblock: true, theme: 'dark', bookmarks: [] },
   blocker: { state: 'loading', fallback: false, networkFilters: 0, cosmeticFilters: 0, lists: 0 },
   sessionBlocked: 0,
+  updateDownloading: false,
+  updateVersion: '',
 };
 
 const els = {
@@ -180,8 +182,9 @@ function bindEvents() {
       api.updates.install();
       return;
     }
-    if (action === 'download' && els.updateDownload.dataset.url) {
-      api.app.openExternal(els.updateDownload.dataset.url);
+    if (action === 'download') {
+      if (api.platform === 'darwin') startUpdateDownload();
+      else if (els.updateDownload.dataset.url) api.app.openExternal(els.updateDownload.dataset.url);
     }
   });
 
@@ -292,6 +295,16 @@ function subscribeEvents() {
   api.app.onShortcut(handleShortcut);
   api.window.onMaximizedChange(updateWindowControls);
   api.updates.onReady((payload) => showUpdateToast(payload?.version));
+  api.updates.onProgress((payload) => {
+    if (!state.updateDownloading || !payload || payload.done) return;
+    if (payload.total) {
+      const percent = Math.round((payload.received / payload.total) * 100);
+      els.updateStatus.textContent = `Downloading Aegis ${state.updateVersion}… ${percent}%`;
+    } else {
+      const megabytes = Math.round(payload.received / 1048576);
+      els.updateStatus.textContent = `Downloading Aegis ${state.updateVersion}… ${megabytes} MB`;
+    }
+  });
 
   systemTheme.addEventListener('change', () => {
     if (state.settings.theme === 'system') applyTheme();
@@ -335,6 +348,7 @@ async function runUpdateCheck() {
     els.updateStatus.textContent = `Aegis ${result.current} is the newest version.`;
     return;
   }
+  state.updateVersion = result.latest;
   if (result.ready) {
     els.updateStatus.textContent = `Aegis ${result.latest} is ready to install.`;
     els.updateDownload.textContent = 'Restart';
@@ -356,6 +370,34 @@ async function runUpdateCheck() {
   els.updateDownload.dataset.action = 'download';
   els.updateDownload.dataset.url = result.downloadUrl || '';
   els.updateDownload.hidden = false;
+}
+
+async function startUpdateDownload() {
+  state.updateDownloading = true;
+  els.updateDownload.disabled = true;
+  els.updateDownload.textContent = 'Downloading';
+  els.updateStatus.textContent = `Downloading Aegis ${state.updateVersion}…`;
+
+  let result = null;
+  try {
+    result = await api.updates.download();
+  } catch (error) {
+    console.error('[aegis] could not download the update', error);
+  } finally {
+    state.updateDownloading = false;
+    els.updateDownload.disabled = false;
+  }
+
+  if (!result?.ok) {
+    els.updateStatus.textContent = result?.error || 'Could not download the update. Try again.';
+    els.updateDownload.textContent = 'Download';
+    return;
+  }
+
+  els.updateDownload.textContent = 'Download';
+  els.updateDownload.hidden = true;
+  els.updateStatus.textContent =
+    'The DMG is in your Downloads folder and is open now. Drag Aegis to Applications, then open it again.';
 }
 
 function onWindowKeydown(event) {

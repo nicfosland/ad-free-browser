@@ -50,7 +50,7 @@ Pushes to `main` run `.github/workflows/build.yml`. The workflow builds the Wind
 
 The installed Windows app checks for updates when it starts and every 4 hours. When an update is ready, a notice appears in the bottom-right corner. Choose **Restart** to install it.
 
-Both apps also have **Settings > Updates > Check**. The app reads the newest release from GitHub. On Windows it downloads the update and shows the notice. On macOS it offers a **Download** button for the DMG. macOS updates are manual: download the new DMG and drag Aegis to Applications again.
+Both apps also have **Settings > Updates > Check**. The app reads the newest release from GitHub. On Windows it downloads the update and shows the notice. On macOS it downloads the DMG into your Downloads folder and opens it. Drag Aegis to Applications, then open Aegis again. macOS cannot replace a running app by itself: Apple requires a signed app for silent updates.
 
 The GitHub repository must be public so the Windows app can read the release files. The local branch is `dev`; merge or push to `main` to start the workflow.
 
