@@ -19,9 +19,9 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            command: npm run dist:win
+            command: npm run dist:win -- --publish never
           - os: macos-latest
-            command: npm run dist:mac
+            command: npm run dist:mac -- --publish never
     steps:
       - name: Check out code
         uses: actions/checkout@v4
