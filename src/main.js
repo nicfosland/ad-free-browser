@@ -21,6 +21,7 @@ const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { ElectronBlocker } = require('@ghostery/adblocker-electron');
 const { autoUpdater } = require('electron-updater');
+const AD_FILTERS = require('./ad-filters');
 const FALLBACK_FILTERS = require('./fallback-filters');
 const appPackage = require('../package.json');
 
@@ -76,6 +77,9 @@ let updateReadyVersion = null;
 let passwordEntries = [];
 let passwordsPath = '';
 const blockedKeysByTab = new Map();
+const FILTER_CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+const FILTER_CACHE_FILE = 'adblock-engine.bin';
+const FILTER_CACHE_BACKUP = 'adblock-engine.backup.bin';
 
 app.setName(APP_NAME);
 installApplicationMenu();
@@ -90,7 +94,7 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     settingsPath = path.join(app.getPath('userData'), 'settings.json');
     settings = readSettings();
     passwordsPath = path.join(app.getPath('userData'), PASSWORDS_FILE);
@@ -100,8 +104,10 @@ if (!app.requestSingleInstanceLock()) {
     configurePrivateSession();
     registerIpc();
     wireGuestHardening();
+    // Load the filter lists before the window opens. A page that loads before
+    // the blocker is ready can keep its ads.
+    await initBlocker();
     createWindow();
-    initBlocker();
     setupAutoUpdater();
   });
 
@@ -948,50 +954,94 @@ function isNewerVersion(latest, current) {
   return false;
 }
 
-async function initBlocker() {
-  const caching = {
-    path: path.join(app.getPath('userData'), 'adblock-engine.bin'),
-    read: fsp.readFile,
-    write: fsp.writeFile,
-  };
-  let usedFallback = false;
-
+async function cacheIsOld(file) {
   try {
-    blocker = await ElectronBlocker.fromPrebuiltAdsAndTracking(
-      (url, init) => net.fetch(url, init),
-      caching,
-    );
-  } catch (error) {
-    usedFallback = true;
-    console.warn(
-      '[aegis] online filter lists are not available, using the built-in list:',
-      error?.message || error,
-    );
+    const stat = await fsp.stat(file);
+    return Date.now() - stat.mtimeMs > FILTER_CACHE_MAX_AGE;
+  } catch {
+    return false;
+  }
+}
+
+async function readSavedEngine(file) {
+  try {
+    const data = await fsp.readFile(file);
+    return ElectronBlocker.deserialize(new Uint8Array(data));
+  } catch {
+    return null;
+  }
+}
+
+async function createBlockerEngine() {
+  const cachePath = path.join(app.getPath('userData'), FILTER_CACHE_FILE);
+  const backupPath = path.join(app.getPath('userData'), FILTER_CACHE_BACKUP);
+
+  if (await cacheIsOld(cachePath)) {
+    // The lists change every day. Get a fresh copy, but keep the saved engine
+    // for the case where the download fails.
+    console.log('[aegis] filter lists are one week old, fetching them again');
     try {
-      blocker = ElectronBlocker.parse(FALLBACK_FILTERS);
-    } catch (parseError) {
-      blockerStatus = {
-        state: 'error',
-        error: parseError.message,
-        fallback: false,
-        networkFilters: 0,
-        cosmeticFilters: 0,
-        lists: 0,
-      };
-      sendToShell('blocker:status', blockerStatus);
-      return;
+      await fsp.copyFile(cachePath, backupPath);
+    } catch {
+      // There is no saved copy to keep.
+    }
+    try {
+      await fsp.unlink(cachePath);
+    } catch {
+      // A failed delete leaves the old file for the download to replace.
     }
   }
 
   try {
-    const extra = ElectronBlocker.parse(YOUTUBE_FILTERS);
+    const engine = await ElectronBlocker.fromPrebuiltAdsAndTracking(
+      (url, init) => net.fetch(url, init),
+      { path: cachePath, read: fsp.readFile, write: fsp.writeFile },
+    );
+    return { engine, fallback: false };
+  } catch (error) {
+    console.warn('[aegis] online filter lists are not available:', error?.message || error);
+  }
+
+  for (const file of [cachePath, backupPath]) {
+    const saved = await readSavedEngine(file);
+    if (saved) {
+      console.warn('[aegis] using the saved filter list');
+      return { engine: saved, fallback: false };
+    }
+  }
+
+  return { engine: ElectronBlocker.parse(FALLBACK_FILTERS), fallback: true };
+}
+
+async function initBlocker() {
+  let usedFallback = false;
+
+  try {
+    const created = await createBlockerEngine();
+    blocker = created.engine;
+    usedFallback = created.fallback;
+  } catch (parseError) {
+    blockerStatus = {
+      state: 'error',
+      error: parseError.message,
+      fallback: false,
+      networkFilters: 0,
+      cosmeticFilters: 0,
+      lists: 0,
+    };
+    sendToShell('blocker:status', blockerStatus);
+    return;
+  }
+
+  try {
+    const extra = ElectronBlocker.parse(`${YOUTUBE_FILTERS}\n${AD_FILTERS}`);
     const extraFilters = extra.getFilters();
     blocker.update({
       newNetworkFilters: extraFilters.networkFilters,
       newCosmeticFilters: extraFilters.cosmeticFilters,
     });
   } catch (error) {
-    console.error('[aegis] could not add YouTube filters:', error.message);
+    console.error('[aegis] could not add the extra ad filters:', error.message);
   }
 
   const filters = blocker.getFilters();

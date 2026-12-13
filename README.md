@@ -23,7 +23,7 @@ npm install
 npm start
 ```
 
-The first start downloads the filter lists and caches them in the app data folder. Later starts use the cache. If the download fails, Aegis uses a small built-in blocklist.
+The first start downloads the filter lists and saves them in the app data folder. Aegis fetches them again every week. If the download fails, Aegis uses the saved lists, or a small built-in blocklist if there are none.
 
 ## Install
 
@@ -93,6 +93,8 @@ A private tab uses its own in-memory session. It does not share cookies, storage
 
 Aegis uses the [Ghostery adblocker](https://github.com/ghostery/adblocker) engine in the Electron session. Network requests that match a filter are cancelled before they load. Cosmetic filters hide leftover ad slots. The shield button shows what was blocked on the current page.
 
+Aegis also blocks ad-recovery networks. These networks load ads again after a block, with new domain names. The list covers Raptive/Ad-Shield (`html-load.com` and related domains) and the Mediavine ad script. Extra cosmetic rules hide ad slots that remain in the page.
+
 On YouTube, a small script runs before the page starts. It removes the ad data from the player response, hides ad slots, and skips any ad that still starts. This stops pre-roll and mid-roll video ads.
 
 ## Project layout
@@ -106,6 +108,7 @@ src/browser.html        Browser shell markup
 src/browser.css         Browser shell styles
 src/browser.js          Tabs, navigation, bookmarks, shield UI, settings
 src/webview-preload.js  YouTube ad filtering and saved-login filling for webviews
+src/ad-filters.js      Extra rules for ad-recovery networks and ad slots
 src/fallback-filters.js Offline blocklist used when filter downloads fail
 assets/icon.png         App icon used by the installers
 ```
