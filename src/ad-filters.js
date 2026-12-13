@@ -45,22 +45,17 @@ module.exports = `
 ##[aria-label="advertisement"]
 ##[class*="adchoices"]
 ##img[src*="adchoices"]
-##[class*="ad-slot"]
-##[id*="ad-slot"]
-##[class*="ad-container"]
-##[id*="ad-container"]
-##[class*="ad-unit"]
-##[id*="ad-unit"]
-##[class^="ad-banner"]
-##[class*="-ad-banner"]
-##[class*="ad-placeholder"]
+
+! Generic ad names. Match a whole class or id token, so "load-container"
+! and "bread-banner" are not mistaken for ad slots.
+##[class^="ad-"]
+##[class*=" ad-"]
+##[id^="ad-"]
+##[id*="-ad-"]
+
+! Sticky and floating ad units
 ##[class*="sticky-ad"]
 ##[class*="adhesion"]
 ##[class*="outstream"]
 ##[id*="outstream"]
-##[class*="advert"]
-##[id*="advert"]
-##[id^="taboola-"]
-##.taboola
-##[id*="outbrain"]
 `;

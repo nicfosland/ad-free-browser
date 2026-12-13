@@ -94,7 +94,7 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
 
-  app.whenReady().then(async () => {
+  app.whenReady().then(() => {
     settingsPath = path.join(app.getPath('userData'), 'settings.json');
     settings = readSettings();
     passwordsPath = path.join(app.getPath('userData'), PASSWORDS_FILE);
@@ -104,10 +104,8 @@ if (!app.requestSingleInstanceLock()) {
     configurePrivateSession();
     registerIpc();
     wireGuestHardening();
-    // Load the filter lists before the window opens. A page that loads before
-    // the blocker is ready can keep its ads.
-    await initBlocker();
     createWindow();
+    initBlocker();
     setupAutoUpdater();
   });
 
@@ -507,6 +505,13 @@ function configureCommonSession(targetSession) {
 }
 
 function createWindow() {
+  // macOS can send "activate" while the app is still starting.
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show();
+    mainWindow.focus();
+    return;
+  }
+
   const isMac = process.platform === 'darwin';
   mainWindow = new BrowserWindow({
     width: 1360,

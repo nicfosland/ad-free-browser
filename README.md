@@ -108,7 +108,7 @@ src/browser.html        Browser shell markup
 src/browser.css         Browser shell styles
 src/browser.js          Tabs, navigation, bookmarks, shield UI, settings
 src/webview-preload.js  YouTube ad filtering and saved-login filling for webviews
-src/ad-filters.js      Extra rules for ad-recovery networks and ad slots
+src/ad-filters.js       Extra rules for ad-recovery networks and ad slots
 src/fallback-filters.js Offline blocklist used when filter downloads fail
 assets/icon.png         App icon used by the installers
 ```
