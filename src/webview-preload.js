@@ -442,3 +442,218 @@ if (YOUTUBE_HOSTS.has(window.location.hostname)) {
     console.error('[aegis] could not start YouTube ad filtering:', error);
   });
 }
+
+// Some pages keep a right column for ads. When the ads are gone, the column is
+// empty or much shorter than the article, and the article sits on the left.
+// Hide the empty ad slots, center the article, and move that column below it.
+const AD_SLOT_HIDE_SELECTORS = [
+  '.adthrive',
+  '.adthrive-ad',
+  '.adthrive-sidebar',
+  '.adthrive-content',
+  '.adthrive-recipe',
+  '.adthrive-sticky',
+  '[id^="AdThrive_"]',
+  '[id^="adthrive"]',
+  '.adsbygoogle',
+  '[id^="div-gpt-ad"]',
+  '[id^="google_ads_"]',
+  '[data-ad-slot]',
+  '[data-ad-client]',
+  '[aria-label="Advertisement"]',
+  '[aria-label="advertisement"]',
+  'iframe[src*="doubleclick.net"]',
+];
+
+const LAYOUT_FIX_DELAYS = [2000, 5000, 9000];
+const layoutFix = { applied: false, saved: [], timer: 0 };
+
+function isVisible(el) {
+  if (!el || !el.isConnected) return false;
+  const style = getComputedStyle(el);
+  if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
+    return false;
+  }
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
+function contentHeight(el) {
+  const base = el.getBoundingClientRect();
+  let bottom = base.top;
+  for (const child of el.querySelectorAll('*')) {
+    if (!isVisible(child)) continue;
+    const style = getComputedStyle(child);
+    if (style.position === 'fixed') continue;
+    const rect = child.getBoundingClientRect();
+    if (rect.width < 8 || rect.height < 8) continue;
+    if (rect.bottom > bottom) bottom = rect.bottom;
+  }
+  return bottom - base.top;
+}
+
+function findMainColumn() {
+  for (const selector of ['main', '[role="main"]', '#main', '.site-main', 'article']) {
+    for (const el of document.querySelectorAll(selector)) {
+      if (!isVisible(el)) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width >= 320 && rect.height >= 600) return el;
+    }
+  }
+  return null;
+}
+
+function findRightSidebar(main) {
+  const mainRect = main.getBoundingClientRect();
+  const selectors = [
+    'aside',
+    '[role="complementary"]',
+    '[class*="sidebar"]',
+    '[id*="sidebar"]',
+    '[class*="widget-area"]',
+  ];
+  let node = main;
+  for (let depth = 0; depth < 3 && node; depth += 1) {
+    const parent = node.parentElement;
+    if (!parent) break;
+    for (const selector of selectors) {
+      for (const el of parent.querySelectorAll(selector)) {
+        if (el === main || el.contains(main) || main.contains(el)) continue;
+        if (!isVisible(el)) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 120 || rect.height < 100) continue;
+        if (rect.left < mainRect.right - 40) continue;
+        return el;
+      }
+    }
+    node = parent;
+  }
+  return null;
+}
+
+function hasAdSlot(el) {
+  for (const selector of AD_SLOT_HIDE_SELECTORS) {
+    if (el.matches(selector) || el.querySelector(selector)) return true;
+  }
+  return false;
+}
+
+function sidebarHasContent(el) {
+  if ((el.innerText || '').trim().length > 20) return true;
+  for (const child of el.querySelectorAll('img, picture, video, canvas, svg, input, button, select, textarea')) {
+    if (isVisible(child)) return true;
+  }
+  return false;
+}
+
+function hideAdSlots() {
+  for (const selector of AD_SLOT_HIDE_SELECTORS) {
+    for (const el of document.querySelectorAll(selector)) {
+      if (el === document.body || el === document.documentElement) continue;
+      if (el.dataset.aegisAdHidden) continue;
+      el.style.setProperty('display', 'none', 'important');
+      el.dataset.aegisAdHidden = '1';
+    }
+  }
+}
+
+function saveInlineStyle(el) {
+  layoutFix.saved.push([el, el.getAttribute('style')]);
+}
+
+function restoreLayout() {
+  for (const [el, css] of layoutFix.saved) {
+    if (css == null) el.removeAttribute('style');
+    else el.setAttribute('style', css);
+  }
+  layoutFix.saved = [];
+  layoutFix.applied = false;
+}
+
+function applyCenteredLayout(main, sidebar, hideSidebar) {
+  const parent = main.parentElement;
+  if (!parent) return;
+  const mainRect = main.getBoundingClientRect();
+  const sidebarRect = sidebar.getBoundingClientRect();
+  const width = Math.round(mainRect.width);
+  const sidebarWidth = Math.round(sidebarRect.width);
+
+  saveInlineStyle(parent);
+  saveInlineStyle(main);
+  saveInlineStyle(sidebar);
+
+  parent.style.setProperty('display', 'block', 'important');
+  parent.style.setProperty('max-width', `${width}px`, 'important');
+  parent.style.setProperty('margin-left', 'auto', 'important');
+  parent.style.setProperty('margin-right', 'auto', 'important');
+
+  main.style.setProperty('float', 'none', 'important');
+  main.style.setProperty('width', '100%', 'important');
+  main.style.setProperty('max-width', `${width}px`, 'important');
+  main.style.setProperty('margin-left', 'auto', 'important');
+  main.style.setProperty('margin-right', 'auto', 'important');
+
+  if (hideSidebar) {
+    sidebar.style.setProperty('display', 'none', 'important');
+  } else {
+    sidebar.style.setProperty('float', 'none', 'important');
+    sidebar.style.setProperty('width', `${sidebarWidth}px`, 'important');
+    sidebar.style.setProperty('max-width', '100%', 'important');
+    sidebar.style.setProperty('margin', '48px auto 0', 'important');
+  }
+
+  layoutFix.applied = true;
+}
+
+function runLayoutFix(final) {
+  if (layoutFix.applied) return;
+
+  const main = findMainColumn();
+  if (!main) return;
+  const sidebar = findRightSidebar(main);
+  if (!sidebar) return;
+
+  hideAdSlots();
+
+  const mainRect = main.getBoundingClientRect();
+  const viewport = document.documentElement.clientWidth;
+  if (mainRect.width > viewport * 0.85) return;
+  if (mainRect.height < 1000) return;
+
+  const parent = main.parentElement;
+  if (!parent || parent !== sidebar.parentElement) return;
+  const parentStyle = getComputedStyle(parent);
+  if (parentStyle.display !== 'grid' && parentStyle.display !== 'flex') return;
+
+  const visibleChildren = [...parent.children].filter(isVisible);
+  if (visibleChildren.length > 2) return;
+
+  const empty = !isVisible(sidebar) || !sidebarHasContent(sidebar);
+  if (empty && !final) return;
+
+  const short = contentHeight(sidebar) < mainRect.height * 0.5;
+  if (!empty && !(hasAdSlot(sidebar) && short)) return;
+
+  applyCenteredLayout(main, sidebar, empty);
+}
+
+function scheduleLayoutFix() {
+  LAYOUT_FIX_DELAYS.forEach((delay, index) => {
+    window.setTimeout(() => runLayoutFix(index === LAYOUT_FIX_DELAYS.length - 1), delay);
+  });
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', scheduleLayoutFix, { once: true });
+} else {
+  scheduleLayoutFix();
+}
+
+window.addEventListener('resize', () => {
+  if (!layoutFix.applied) return;
+  window.clearTimeout(layoutFix.timer);
+  layoutFix.timer = window.setTimeout(() => {
+    restoreLayout();
+    runLayoutFix(true);
+  }, 400);
+});

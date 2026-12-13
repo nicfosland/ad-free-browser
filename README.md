@@ -95,6 +95,8 @@ Aegis uses the [Ghostery adblocker](https://github.com/ghostery/adblocker) engin
 
 Aegis also blocks ad-recovery networks. These networks load ads again after a block, with new domain names. The list covers Raptive/Ad-Shield (`html-load.com` and related domains) and the Mediavine ad script. Extra cosmetic rules hide ad slots that remain in the page.
 
+Some pages keep a right column for ads. When the ads are gone, the column is empty or much shorter than the article. Aegis hides the empty ad slots, centers the article, and moves that column below it.
+
 On YouTube, a small script runs before the page starts. It removes the ad data from the player response, hides ad slots, and skips any ad that still starts. This stops pre-roll and mid-roll video ads.
 
 ## Project layout
