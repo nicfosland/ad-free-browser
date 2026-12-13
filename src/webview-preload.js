@@ -467,6 +467,14 @@ const AD_SLOT_HIDE_SELECTORS = [
 
 const LAYOUT_FIX_DELAYS = [2000, 5000, 9000];
 const layoutFix = { applied: false, saved: [], timer: 0 };
+let adblockEnabled = true;
+
+ipcRenderer
+  .invoke('aegis:adblock-enabled')
+  .then((value) => {
+    adblockEnabled = value !== false;
+  })
+  .catch(() => {});
 
 function isVisible(el) {
   if (!el || !el.isConnected) return false;
@@ -606,7 +614,7 @@ function applyCenteredLayout(main, sidebar, hideSidebar) {
 }
 
 function runLayoutFix(final) {
-  if (layoutFix.applied) return;
+  if (!adblockEnabled || layoutFix.applied) return;
 
   const main = findMainColumn();
   if (!main) return;

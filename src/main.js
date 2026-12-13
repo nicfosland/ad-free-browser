@@ -820,6 +820,8 @@ function registerIpc() {
     return true;
   });
 
+  ipcMain.handle('aegis:adblock-enabled', () => settings.adblock);
+
   ipcMain.handle('settings:get', () => ({
     settings: { ...settings },
     meta: buildMeta(),
